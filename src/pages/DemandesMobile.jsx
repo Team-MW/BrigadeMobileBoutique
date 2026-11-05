@@ -11,7 +11,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow
 } from '@/components/ui/table'
-import { useNavigate } from 'react-router-dom'
 import {
   Plus, Search, Filter, Edit, Trash2, Wrench, ShoppingBag,
   CheckCircle, Clock, AlertCircle, Download, ChevronUp, ChevronDown,
@@ -81,7 +80,6 @@ const emptyForm = {
 
 export default function DemandesMobile() {
   const { sales, fetchData, addSale, updateSale, deleteSale, addInvoice, loading, isWorking } = useShop()
-  const navigate = useNavigate()
   const [search, setSearch] = useState(() => {
     return localStorage.getItem('sales_search_filter') || '';
   });
@@ -90,8 +88,8 @@ export default function DemandesMobile() {
     // Clear the filter from storage immediately to prevent it from persisting on reload
     localStorage.removeItem('sales_search_filter');
   }, []);
-  const [filterStatus, setFilterStatus] = useState('all')
-  const [filterType, setFilterType] = useState('all')
+  const [filterStatus] = useState('all')
+  const [filterType] = useState('all')
   const [filterMonth, setFilterMonth] = useState('all')
 
   const availableMonths = useMemo(() => {
@@ -107,7 +105,7 @@ export default function DemandesMobile() {
   const formatMonth = (yyyy_mm) => {
     if (!yyyy_mm) return ''
     try {
-      const [y, m] = yyy_mm.split('-')
+      const [y, m] = yyyy_mm.split('-')
       const date = new Date(y, m - 1, 1)
       const formatted = date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
       return formatted.charAt(0).toUpperCase() + formatted.slice(1)
@@ -117,7 +115,6 @@ export default function DemandesMobile() {
   }
   const [sortField, setSortField] = useState('date')
   const [sortDir, setSortDir] = useState('desc')
-  const [selectedSale, setSelectedSale] = useState(null)
   const [activeInvoice, setActiveInvoice] = useState(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingSale, setEditingSale] = useState(null)
@@ -533,7 +530,7 @@ export default function DemandesMobile() {
     <div className="flex-1 flex flex-col min-h-screen relative overflow-hidden">
       {/* Global Loading Overlay */}
       {isWorking && (
-        <div className="absolute inset-0 z-[100] flex items-center justify-center bg-background/40 backdrop-blur-[2px] transition-all duration-300">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/40 backdrop-blur-[2px] transition-all duration-300">
           <div className="bg-card/80 p-6 rounded-2xl border border-border/50 shadow-2xl flex flex-col items-center gap-4 animate-in fade-in zoom-in duration-300">
             <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
             <p className="text-sm font-bold tracking-tight animate-pulse">Traitement en cours...</p>

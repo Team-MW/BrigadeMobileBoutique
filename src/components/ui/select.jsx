@@ -12,7 +12,6 @@ const Select = ({ children, value, onValueChange, ...props }) => {
 const SelectContext = React.createContext({})
 
 const SelectTrigger = React.forwardRef(({ className, children, ...props }, ref) => {
-  const { value } = React.useContext(SelectContext)
   return (
     <button
       ref={ref}

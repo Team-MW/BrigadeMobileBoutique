@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Plus, Trash2, Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -35,12 +35,8 @@ export default function Stock() {
 
   const filteredItems = items.filter(item => matchesTab(item, activeTab));
 
-  useEffect(() => {
-    loadStock();
-  }, []);
-
-  const loadStock = async () => {
-    setIsLoading(true);
+  // Appelée au montage uniquement ("isLoading" vaut déjà true)
+  async function loadStock() {
     const { data, error } = await supabase
       .from('stock')
       .select('*')
@@ -52,7 +48,11 @@ export default function Stock() {
       setItems(data);
     }
     setIsLoading(false);
-  };
+  }
+
+  useEffect(() => {
+    loadStock();
+  }, []);
 
   const handleFieldChange = async (id, field, value) => {
     // Optimistic update locally

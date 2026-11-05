@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Smartphone, CheckCircle, ArrowRight, User, Phone, CreditCard, Euro } from 'lucide-react'
 import PatternLock from '@/components/PatternLock'
 import { cn } from '@/lib/utils'
+import { localToday } from '@/lib/date'
 
 const PANNES = [
   'Écran cassé',
@@ -33,6 +34,21 @@ const MODELS = [
   'IP6S', 'IP6', 'AirPods Pro', 'AirPods', 'iPad Air', 'iPad Pro'
 ]
 
+const EMPTY_FORM = {
+  client: '',
+  clientPhone: '',
+  phone: '',
+  service: '',
+  secondaryService: '',
+  email: '',
+  paymentPreference: 'Espèces',
+  price: '',
+  acompte: '',
+  notes: '',
+  imei: '',
+  unlockCode: '',
+}
+
 const PAYMENTS = [
   'Espèces',
   'Carte Bancaire',
@@ -45,13 +61,96 @@ export default function ClientForm() {
   const [loading, setLoading] = useState(false)
   const [countdown, setCountdown] = useState(10)
   const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [acceptedMarketing, setAcceptedMarketing] = useState(false)
+  const [savedRef, setSavedRef] = useState(null)
   const [unlockType, setUnlockType] = useState('code') // 'code' | 'schema'
   
+  
+  const [form, setForm] = useState(EMPTY_FORM)
+
+  const [errors, setErrors] = useState({})
+
+  // Met à jour un champ et efface son message d'erreur dès que le client corrige
+  const update = (field, value) => {
+    setForm(prev => ({ ...prev, [field]: value }))
+    if (errors[field]) setErrors(prev => ({ ...prev, [field]: undefined }))
+  }
+
+  const validate = () => {
+    const e = {}
+    const phoneDigits = form.clientPhone.replace(/\D/g, '')
+    if (!form.client.trim()) e.client = 'Votre nom est requis'
+    if (!form.clientPhone.trim()) e.clientPhone = 'Votre numéro est requis'
+    else if (phoneDigits.length < 10 || phoneDigits.length > 13) e.clientPhone = 'Numéro invalide (ex : 06 12 34 56 78)'
+    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = 'Adresse email invalide'
+    if (!form.phone.trim()) e.phone = 'Le modèle est requis'
+    if (!form.service) e.service = 'Choisissez le type de panne'
+    else if (form.service === 'Autre / Diagnostic' && !form.secondaryService.trim()) e.secondaryService = 'Décrivez le problème en quelques mots'
+    if (!acceptedTerms) e.acceptedTerms = 'Veuillez accepter les conditions de réparation'
+    return e
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (loading) return
+    const errors = validate()
+    if (Object.keys(errors).length > 0) {
+      setErrors(errors)
+      // Amène le client directement au premier champ à corriger
+      const first = ['client', 'clientPhone', 'email', 'phone', 'service', 'secondaryService', 'acceptedTerms'].find(k => errors[k])
+      const el = document.getElementById(first === 'service' ? 'pannes' : first === 'acceptedTerms' ? 'terms' : first)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (el && el.tagName !== 'DIV') setTimeout(() => el.focus({ preventScroll: true }), 300)
+      return
+    }
+
+    setLoading(true)
+
+    const finalService = form.service === 'Autre / Diagnostic' ? form.secondaryService : form.service
+    
+    const result = await addSale({
+      ...form,
+      client: form.client.trim(),
+      service: finalService || 'Diagnostic à faire',
+      clientPhone: form.clientPhone.trim(),
+      email: form.email.trim(),
+      date: localToday(),
+      type: 'Réparation',
+      price: parseFloat(form.price) || 0,
+      cost: 0,
+      status: 'En attente',
+      paymentMethod: form.paymentPreference,
+      notes: [
+        form.notes,
+        `Dépôt via formulaire client — SMS promotionnels : ${acceptedMarketing ? 'oui' : 'non'}`,
+      ].filter(Boolean).join('\n')
+    })
+
+    setLoading(false)
+    if (result) {
+      setSavedRef(result.id ? String(result.id).split('-')[0].toUpperCase() : null)
+      window.scrollTo({ top: 0 })
+      setCountdown(10)
+      setSubmitted(true)
+    } else {
+      alert("Erreur lors de l'enregistrement. Veuillez réessayer ou contacter le magasin.")
+    }
+  }
+
+  const reset = () => {
+    setForm(EMPTY_FORM)
+    setErrors({})
+    setAcceptedTerms(false)
+    setAcceptedMarketing(false)
+    setSavedRef(null)
+    setSubmitted(false)
+    setUnlockType('code')
+  }
+
   useEffect(() => {
     let timer;
     let interval;
     if (submitted) {
-      setCountdown(10);
       interval = setInterval(() => {
         setCountdown(prev => (prev > 0 ? prev - 1 : 0));
       }, 1000);
@@ -64,74 +163,6 @@ export default function ClientForm() {
       clearInterval(interval);
     };
   }, [submitted]);
-  
-  const [form, setForm] = useState({
-    client: '',
-    clientPhone: '',
-    phone: '',
-    service: '',
-    secondaryService: '',
-    email: '',
-    paymentPreference: 'Espèces',
-    price: '',
-    acompte: '',
-    notes: '',
-    imei: '',
-    unlockCode: '',
-  })
-
-  const [errors, setErrors] = useState({})
-
-  const validate = () => {
-    const e = {}
-    if (!form.client.trim()) e.client = 'Votre nom est requis'
-    if (!form.clientPhone.trim()) e.clientPhone = 'Votre numéro est requis'
-    if (!form.phone.trim()) e.phone = 'Le modèle est requis'
-    if (!form.service) e.service = 'Choisissez le type de panne'
-    if (!acceptedTerms) e.acceptedTerms = 'Veuillez accepter les conditions'
-    return e
-  }
-
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    const errors = validate()
-    if (Object.keys(errors).length > 0) {
-      setErrors(errors)
-      return
-    }
-
-    setLoading(true)
-
-    const finalService = form.service === 'Autre / Diagnostic' ? form.secondaryService : form.service
-    
-    const result = await addSale({
-      ...form,
-      service: finalService || 'Diagnostic à faire',
-      clientPhone: form.clientPhone,
-      date: new Date().toISOString().split('T')[0],
-      type: 'Réparation',
-      price: parseFloat(form.price) || 0,
-      cost: 0,
-      status: 'En attente',
-      paymentMethod: form.paymentPreference,
-      notes: form.notes
-    })
-
-    setLoading(false)
-    if (result) {
-      setSubmitted(true)
-    } else {
-      alert("Erreur lors de l'enregistrement. Veuillez réessayer ou contacter le magasin.")
-    }
-  }
-
-  const reset = () => {
-    setForm({ client: '', clientPhone: '', phone: '', imei: '', unlockCode: '', service: '', paymentPreference: 'Espèces', notes: '', price: '', acompte: '' })
-    setErrors({})
-    setAcceptedTerms(false)
-    setSubmitted(false)
-    setUnlockType('code')
-  }
 
   if (submitted) {
     return (
@@ -144,6 +175,13 @@ export default function ClientForm() {
             <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">Merci !</h2>
             <p className="text-lg text-gray-500">Votre demande a été enregistrée. Un technicien va s'occuper de vous.</p>
           </div>
+          {savedRef && (
+            <div className="rounded-3xl border border-gray-100 bg-gray-50 p-5 space-y-1">
+              <p className="text-xs font-bold uppercase tracking-widest text-gray-400">Votre numéro de dépôt</p>
+              <p className="text-3xl font-black font-mono tracking-wider text-gray-900">#{savedRef}</p>
+              <p className="text-xs text-gray-500">Donnez ce numéro au comptoir pour suivre votre réparation.</p>
+            </div>
+          )}
           <Button 
             onClick={reset} 
             size="lg" 
@@ -172,7 +210,7 @@ export default function ClientForm() {
           <p className="text-gray-500 font-medium">Remplissez ce formulaire pour déposer votre téléphone.</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-8 pb-12">
+        <form onSubmit={handleSubmit} noValidate className="space-y-8 pb-12">
           
           {/* Section 1: Vous */}
           <div className="space-y-4">
@@ -187,7 +225,7 @@ export default function ClientForm() {
                     id="client"
                     placeholder="Jean Dupont"
                     value={form.client}
-                    onChange={e => setForm({...form, client: e.target.value})}
+                    onChange={e => update('client', e.target.value)}
                     className={`h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500 ${errors.client ? 'border-red-500' : ''}`}
                   />
                   {errors.client ? <p className="text-xs text-red-500 font-bold">{errors.client}</p> : <p className="text-[10px] text-gray-400">Indiquez votre nom complet pour vous identifier.</p>}
@@ -199,7 +237,7 @@ export default function ClientForm() {
                     type="tel"
                     placeholder="06 00 00 00 00"
                     value={form.clientPhone}
-                    onChange={e => setForm({...form, clientPhone: e.target.value})}
+                    onChange={e => update('clientPhone', e.target.value)}
                     className={`h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500 ${errors.clientPhone ? 'border-red-500' : ''}`}
                   />
                   {errors.clientPhone ? <p className="text-xs text-red-500 font-bold">{errors.clientPhone}</p> : <p className="text-[10px] text-gray-400">Important : nous vous appellerons sur ce numéro.</p>}
@@ -211,10 +249,10 @@ export default function ClientForm() {
                     type="email"
                     placeholder="exemple@mail.com"
                     value={form.email}
-                    onChange={e => setForm({...form, email: e.target.value})}
-                    className="h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500"
+                    onChange={e => update('email', e.target.value)}
+                    className={`h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500 ${errors.email ? 'border-red-500' : ''}`}
                   />
-                  <p className="text-[10px] text-gray-400">Pour recevoir votre facture par mail.</p>
+                  {errors.email ? <p className="text-xs text-red-500 font-bold">{errors.email}</p> : <p className="text-[10px] text-gray-400">Pour recevoir votre facture par mail.</p>}
                 </div>
               </CardContent>
             </Card>
@@ -234,13 +272,13 @@ export default function ClientForm() {
                     placeholder="Ex: iPhone 13 Pro, Samsung S22..."
                     list="phone-models"
                     value={form.phone}
-                    onChange={e => setForm({...form, phone: e.target.value})}
+                    onChange={e => update('phone', e.target.value)}
                     className={`h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500 ${errors.phone ? 'border-red-500' : ''}`}
                   />
                   <datalist id="phone-models">
                     {MODELS.map(m => <option key={m} value={m} />)}
                   </datalist>
-                  <p className="text-[10px] text-gray-400">Si vous ne savez pas, écrivez "Inconnu".</p>
+                  {errors.phone ? <p className="text-xs text-red-500 font-bold">{errors.phone}</p> : <p className="text-[10px] text-gray-400">Si vous ne savez pas, écrivez "Inconnu".</p>}
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
@@ -249,7 +287,7 @@ export default function ClientForm() {
                       id="imei"
                       placeholder="Tapez *#06#"
                       value={form.imei}
-                      onChange={e => setForm({...form, imei: e.target.value})}
+                      onChange={e => update('imei', e.target.value)}
                       className="h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500"
                     />
                   </div>
@@ -291,9 +329,10 @@ export default function ClientForm() {
                     <Label htmlFor="unlockCode" className="text-sm font-bold text-gray-700">Code Déverrouillage</Label>
                     <Input
                       id="unlockCode"
-                      placeholder="Ex: 1234 ou schéma"
+                      autoComplete="off"
+                      placeholder="Ex : 1234"
                       value={form.unlockCode}
-                      onChange={e => setForm({...form, unlockCode: e.target.value})}
+                      onChange={e => update('unlockCode', e.target.value)}
                       className="h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500"
                     />
                   </div>
@@ -302,7 +341,7 @@ export default function ClientForm() {
                     <Label className="text-sm font-bold text-gray-700 mb-1 self-start">Dessinez votre schéma</Label>
                     <PatternLock
                       value={form.unlockCode}
-                      onChange={val => setForm({...form, unlockCode: val})}
+                      onChange={val => update('unlockCode', val)}
                       mode="edit"
                     />
                   </div>
@@ -310,12 +349,12 @@ export default function ClientForm() {
                 <div className="space-y-4">
                   <Label className="text-sm font-bold text-gray-700">Type de panne</Label>
                   <p className="text-[10px] text-gray-400 mb-2">Sélectionnez le problème principal :</p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div id="pannes" className="grid grid-cols-2 gap-2">
                     {PANNES.map(p => (
                       <button
                         key={p}
                         type="button"
-                        onClick={() => setForm({...form, service: p})}
+                        onClick={() => update('service', p)}
                         className={`py-4 px-3 rounded-2xl border text-sm font-bold transition-all ${
                           form.service === p 
                             ? 'bg-blue-600 border-blue-600 text-white shadow-lg shadow-blue-200' 
@@ -333,9 +372,10 @@ export default function ClientForm() {
                         id="secondaryService"
                         placeholder="Décrivez précisément la panne..."
                         value={form.secondaryService}
-                        onChange={e => setForm({...form, secondaryService: e.target.value})}
-                        className="w-full mt-2 p-4 rounded-2xl bg-gray-50 border-gray-100 text-gray-900 focus:ring-blue-500 min-h-[100px] resize-none"
+                        onChange={e => update('secondaryService', e.target.value)}
+                        className={`w-full mt-2 p-4 rounded-2xl bg-gray-50 border text-gray-900 focus:ring-blue-500 min-h-[100px] resize-none ${errors.secondaryService ? 'border-red-500' : 'border-gray-100'}`}
                       />
+                      {errors.secondaryService && <p className="text-xs text-red-500 font-bold mt-1">{errors.secondaryService}</p>}
                     </div>
                   )}
                   {errors.service && <p className="text-xs text-red-500 font-bold text-center mt-2">{errors.service}</p>}
@@ -354,7 +394,7 @@ export default function ClientForm() {
                 <button
                   key={p}
                   type="button"
-                  onClick={() => setForm({...form, paymentPreference: p})}
+                  onClick={() => update('paymentPreference', p)}
                   className={`flex-1 py-4 px-2 rounded-2xl border text-xs font-bold transition-all ${
                     form.paymentPreference === p 
                       ? 'bg-gray-900 border-gray-900 text-white shadow-xl shadow-gray-200' 
@@ -367,10 +407,12 @@ export default function ClientForm() {
             </div>
           </div>
 
-            <div className="flex items-center gap-2 text-sm font-bold text-blue-600 uppercase tracking-widest pl-1">
-              <Euro className="w-4 h-4" /> Tarification
-            </div>
-            <Card className="border-0 shadow-sm rounded-3xl overflow-hidden bg-white">
+            <details className="group">
+            <summary className="flex items-center gap-2 text-xs font-bold text-gray-400 uppercase tracking-widest pl-1 cursor-pointer select-none list-none">
+              <Euro className="w-4 h-4" /> Réservé au magasin (tarif & acompte)
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" />
+            </summary>
+            <Card className="border-0 shadow-sm rounded-3xl overflow-hidden bg-white mt-4">
               <CardContent className="p-6">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
@@ -380,7 +422,7 @@ export default function ClientForm() {
                       type="number"
                       placeholder="0.00"
                       value={form.price}
-                      onChange={e => setForm({...form, price: e.target.value})}
+                      onChange={e => update('price', e.target.value)}
                       className="h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500"
                     />
                   </div>
@@ -391,7 +433,7 @@ export default function ClientForm() {
                       type="number"
                       placeholder="0.00"
                       value={form.acompte}
-                      onChange={e => setForm({...form, acompte: e.target.value})}
+                      onChange={e => update('acompte', e.target.value)}
                       className="h-14 rounded-2xl bg-gray-50 border-gray-100 text-lg text-gray-900 focus:ring-blue-500"
                     />
                   </div>
@@ -407,6 +449,7 @@ export default function ClientForm() {
                 <p className="text-[10px] text-gray-400 font-medium mt-3">Indiquez le montant total et l'acompte si déjà réglé.</p>
               </CardContent>
             </Card>
+            </details>
 
           <div className="pt-4 space-y-6">
             <div className={`p-6 rounded-3xl border-2 transition-all ${acceptedTerms ? 'bg-blue-50 border-blue-200' : 'bg-white border-gray-100 shadow-sm'}`}>
@@ -416,34 +459,46 @@ export default function ClientForm() {
                     id="terms"
                     type="checkbox"
                     checked={acceptedTerms}
-                    onChange={e => setAcceptedTerms(e.target.checked)}
+                    onChange={e => { setAcceptedTerms(e.target.checked); setErrors(prev => ({ ...prev, acceptedTerms: undefined })) }}
                     className="w-6 h-6 rounded-lg text-blue-600 focus:ring-blue-500 border-gray-300 cursor-pointer"
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="terms" className="text-sm font-bold text-gray-900 cursor-pointer">
-                    J'accepte les conditions générales & marketing
+                    J'accepte les conditions de réparation *
                   </Label>
                   <p className="text-[11px] text-gray-500 leading-relaxed">
-                    En cochant cette case, j'accepte les conditions de réparation de Brigade Mobile. 
+                    J'accepte les conditions de réparation de Brigade Mobile et que mon numéro soit utilisé pour le suivi de ma réparation.
                     <span className="block mt-1 font-medium text-blue-600">
                       Mes données personnelles sont protégées et ne seront jamais vendues à des tiers.
                     </span>
-                    J'accepte que mon numéro soit utilisé pour le suivi de ma réparation et pour recevoir occasionnellement des offres promotionnelles par SMS.
                   </p>
                   {errors.acceptedTerms && <p className="text-xs text-red-500 font-bold animate-bounce mt-2">{errors.acceptedTerms}</p>}
                 </div>
               </div>
             </div>
 
+ <label htmlFor="marketing" className="flex items-start gap-4 px-6 cursor-pointer">
+              <input
+                id="marketing"
+                type="checkbox"
+                checked={acceptedMarketing}
+                onChange={e => setAcceptedMarketing(e.target.checked)}
+                className="w-5 h-5 mt-0.5 rounded-lg text-blue-600 border-gray-300 cursor-pointer"
+              />
+              <span className="text-[12px] text-gray-500 leading-relaxed">
+                <span className="font-bold text-gray-700">Optionnel :</span> je souhaite recevoir occasionnellement des offres promotionnelles par SMS.
+              </span>
+            </label>
+
             <Button 
               type="submit" 
               className={`w-full h-18 py-5 rounded-3xl text-xl font-black transition-all active:scale-[0.97] ${
                 acceptedTerms 
                   ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xl shadow-blue-200' 
-                  : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                  : 'bg-blue-600/60 text-white'
               }`}
-              disabled={loading || !acceptedTerms}
+              disabled={loading}
             >
               {loading ? 'Traitement en cours...' : 'Déposer mon appareil'}
             </Button>

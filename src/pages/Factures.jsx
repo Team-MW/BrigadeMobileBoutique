@@ -140,15 +140,11 @@ export default function Factures() {
     }, 0)
   }
 
-  const handlePrint = () => {
-    window.print()
-  }
-
   return (
     <div className="flex-1 flex flex-col min-h-screen relative overflow-hidden">
       {/* Global Loading Overlay */}
       {isWorking && (
-        <div className="absolute inset-0 z-[100] flex items-center justify-center bg-background/40 backdrop-blur-[2px] transition-all duration-300">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/40 backdrop-blur-[2px] transition-all duration-300">
           <div className="bg-card/80 p-6 rounded-2xl border border-border/50 shadow-2xl flex flex-col items-center gap-4 animate-in fade-in zoom-in duration-300">
             <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
             <p className="text-sm font-bold tracking-tight animate-pulse">Traitement en cours...</p>

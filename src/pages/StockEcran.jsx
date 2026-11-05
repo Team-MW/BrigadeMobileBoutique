@@ -121,12 +121,13 @@ export default function StockEcran() {
     model.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  useEffect(() => {
-    loadStock();
-  }, []);
-
-  const loadStock = async () => {
+  // Bouton "Actualiser" : affiche le chargement puis recharge
+  const loadStock = () => {
     setIsLoading(true);
+    return fetchStock();
+  };
+
+  async function fetchStock() {
     const { data, error } = await supabase
       .from('stock_ecran')
       .select('*');
@@ -189,7 +190,11 @@ export default function StockEcran() {
     }
     setIsLoading(false);
     return success;
-  };
+  }
+
+  useEffect(() => {
+    fetchStock();
+  }, []);
 
   const handleCellChange = async (model, quality, field, value) => {
     const sharedModelKey = getSharedModelKey(model, quality);

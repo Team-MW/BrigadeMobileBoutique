@@ -82,9 +82,7 @@ export default function DemandesFormulaire() {
   const [openedFilter, setOpenedFilter] = useState('all')
   const [selected, setSelected] = useState(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+  const fetchDemandes = useCallback(async () => {
     try {
       const [data, meta] = await Promise.all([
         fetchAllFormDemandes(),
@@ -107,9 +105,16 @@ export default function DemandesFormulaire() {
     }
   }, [])
 
+  // Bouton "Actualiser" : affiche le chargement puis recharge
+  const load = () => {
+    setLoading(true)
+    setError(null)
+    return fetchDemandes()
+  }
+
   useEffect(() => {
-    load()
-  }, [load])
+    fetchDemandes()
+  }, [fetchDemandes])
 
   const demandesWithMeta = useMemo(
     () => withLocalMeta(demandes, metaMap),

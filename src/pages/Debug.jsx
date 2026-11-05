@@ -23,7 +23,7 @@ export default function Debug() {
       let error = null
 
       try {
-        const { data, error: connError } = await supabase.from('sales').select('count', { count: 'exact', head: true })
+        const { error: connError } = await supabase.from('sales').select('count', { count: 'exact', head: true })
         if (connError) throw connError
         connection = 'Connected'
         tables.sales = 'Found'

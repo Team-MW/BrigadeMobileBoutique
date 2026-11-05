@@ -15,6 +15,7 @@ import StockEcran from './pages/StockEcran'
 import DemandesMobile from './pages/DemandesMobile'
 import DemandesFormulaire from './pages/DemandesFormulaire'
 import Stagiaires from './pages/Stagiaires'
+import Attestations from './pages/Attestations'
 import './index.css'
 
 function Layout({ children }) {
@@ -66,6 +67,7 @@ function App() {
             <Route path="/demandes-mobile" element={<DemandesMobile />} />
             <Route path="/demandes-formulaire" element={<DemandesFormulaire />} />
             <Route path="/factures" element={<Factures />} />
+            <Route path="/attestations" element={<Attestations />} />
             <Route path="/depot" element={<ClientForm />} />
             <Route path="/tarifs" element={<GrilleTarifaire />} />
             <Route path="/organisation" element={<Organisation />} />

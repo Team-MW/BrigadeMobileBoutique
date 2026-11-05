@@ -1,7 +1,22 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { localToday } from '../lib/date'
 
 const ShopContext = createContext()
+
+// Ligne Supabase -> objet utilisé par l'interface
+const mapSale = (s) => ({
+  ...s,
+  price: Number(s.price) || 0,
+  cost: Number(s.cost) || 0,
+  profit: Number(s.profit) || 0,
+  clientPhone: s.clientphone,
+  paymentMethod: s.paymentmethod,
+  email: s.email,
+  imei: s.imei,
+  acompte: Number(s.acompte) || 0,
+  unlockCode: s.unlock_code || s.unlockcode
+})
 
 export function ShopProvider({ children }) {
   const [sales, setSales] = useState([])
@@ -9,9 +24,23 @@ export function ShopProvider({ children }) {
   const [loading, setLoading] = useState(true)
   const [isWorking, setIsWorking] = useState(false)
 
+  // Met à jour l'écran immédiatement après une action (sans attendre le temps réel)
+  const upsertLocalSale = (row) => {
+    const mapped = mapSale(row)
+    setSales(prev => prev.some(s => s.id === mapped.id)
+      ? prev.map(s => s.id === mapped.id ? mapped : s)
+      : [mapped, ...prev])
+  }
+
   // Fetch data from Supabase
-  const fetchData = async () => {
-    setLoading(true)
+  // Rechargement manuel (bouton "Actualiser") : affiche le chargement.
+  // { silent: true } = rafraîchissement en arrière-plan, sans écran de chargement.
+  const fetchData = (opts) => {
+    if (opts?.silent !== true) setLoading(true)
+    return loadData()
+  }
+
+  const loadData = async () => {
     try {
       const { data: salesData, error: salesError } = await supabase
         .from('sales')
@@ -61,12 +90,13 @@ export function ShopProvider({ children }) {
   }
 
   useEffect(() => {
-    fetchData()
+    // Chargement initial : "loading" vaut déjà true au démarrage
+    loadData()
 
     // Real-time subscriptions
     const salesSubscription = supabase
       .channel('sales-channel')
-      .on('postgres_changes', { event: '*', table: 'sales' }, (payload) => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sales' }, (payload) => {
         if (payload.eventType === 'INSERT') {
           const s = payload.new
           const mapped = { 
@@ -81,7 +111,7 @@ export function ShopProvider({ children }) {
             acompte: Number(s.acompte) || 0,
             unlockCode: s.unlock_code || s.unlockcode
           }
-          setSales(prev => [mapped, ...prev])
+          setSales(prev => prev.some(x => x.id === mapped.id) ? prev : [mapped, ...prev])
         } else if (payload.eventType === 'UPDATE') {
           const s = payload.new
           const mapped = { 
@@ -105,7 +135,7 @@ export function ShopProvider({ children }) {
 
     const invoicesSubscription = supabase
       .channel('invoices-channel')
-      .on('postgres_changes', { event: '*', table: 'invoices' }, (payload) => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, (payload) => {
         if (payload.eventType === 'INSERT') {
           const inv = payload.new
           const mapped = { 
@@ -135,7 +165,19 @@ export function ShopProvider({ children }) {
       })
       .subscribe()
 
+    // Filet de sécurité si le temps réel Supabase n'est pas actif :
+    // rafraîchit toutes les 20 s quand l'onglet est visible, et au retour sur l'onglet.
+    const silentRefresh = () => {
+      if (document.visibilityState === 'visible') loadData()
+    }
+    const interval = setInterval(silentRefresh, 20000)
+    window.addEventListener('focus', silentRefresh)
+    document.addEventListener('visibilitychange', silentRefresh)
+
     return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', silentRefresh)
+      document.removeEventListener('visibilitychange', silentRefresh)
       supabase.removeChannel(salesSubscription)
       supabase.removeChannel(invoicesSubscription)
     }
@@ -147,6 +189,7 @@ export function ShopProvider({ children }) {
       const saleRow = {
         client: sale.client,
         clientphone: sale.clientPhone,
+        email: sale.email || null,
         phone: sale.phone,
         service: sale.service,
         type: sale.type || 'Réparation',
@@ -158,7 +201,7 @@ export function ShopProvider({ children }) {
         imei: sale.imei,
         acompte: parseFloat(sale.acompte) || 0,
         unlock_code: sale.unlockCode,
-        date: sale.date || new Date().toISOString().split('T')[0],
+        date: sale.date || localToday(),
         profit: (parseFloat(sale.price) || 0) - (parseFloat(sale.cost) || 0)
       }
 
@@ -168,8 +211,9 @@ export function ShopProvider({ children }) {
         .select()
       
       if (error) throw error
+      if (data && data[0]) upsertLocalSale(data[0])
 
-      // Automatically cdfsvreate a ticket in the Organisation Kanban board
+      // Automatically create a ticket in the Organisation Kanban board
       if (data && data.length > 0) {
         const newSale = data[0]
         let ticketStatus = 'A FAIRE'
@@ -243,16 +287,20 @@ export function ShopProvider({ children }) {
       if (updates.clientPhone !== undefined) finalUpdates.clientphone = updates.clientPhone
       if (updates.paymentMethod !== undefined) finalUpdates.paymentmethod = updates.paymentMethod
       
-      console.log('Pushing updates to sales:', finalUpdates)
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('sales')
         .update(finalUpdates)
         .eq('id', id)
+        .select()
       
       if (error) throw error
-      console.log('Update successful')
+      if (data && data[0]) upsertLocalSale(data[0])
+      else fetchData({ silent: true })
+      return true
     } catch (error) {
       console.error('Erreur détaillée dans updateSale:', error)
+      alert("La modification n'a pas pu être enregistrée. Vérifiez la connexion et réessayez.")
+      return false
     } finally {
       setIsWorking(false)
     }
@@ -267,8 +315,12 @@ export function ShopProvider({ children }) {
         .eq('id', id)
       
       if (error) throw error
+      setSales(prev => prev.filter(s => s.id !== id))
+      return true
     } catch (error) {
       console.error('Error deleting sale:', error.message)
+      alert("La suppression a échoué. Vérifiez la connexion et réessayez.")
+      return false
     } finally {
       setIsWorking(false)
     }
@@ -406,7 +458,7 @@ export function ShopProvider({ children }) {
     let filteredSales = sales
 
     if (period === 'today') {
-      const today = now.toISOString().split('T')[0]
+      const today = localToday()
       filteredSales = sales.filter(s => s.date === today)
     } else if (period === 'week') {
       const weekAgo = new Date(now.setDate(now.getDate() - 7)).toISOString().split('T')[0]
@@ -490,4 +542,5 @@ export function ShopProvider({ children }) {
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useShop = () => useContext(ShopContext)

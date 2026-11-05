@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'scratch']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -23,7 +23,22 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      'no-unused-vars': ['error', {
+        varsIgnorePattern: '^[A-Z_]',
+        argsIgnorePattern: '^[A-Z_]',
+        destructuredArrayIgnorePattern: '^_',
+        caughtErrors: 'none',
+        ignoreRestSiblings: true,
+      }],
+      'no-empty': ['error', { allowEmptyCatch: true }],
+      // Règle "React Compiler" : signale aussi le chargement de données au montage (pattern normal).
+      // Gardée en avertissement pour ne pas masquer les vrais problèmes.
+      'react-hooks/set-state-in-effect': 'warn',
     },
+  },
+  {
+    // Scripts et config exécutés par Node (pas dans le navigateur)
+    files: ['vite.config.js', 'test-db*.js'],
+    languageOptions: { globals: globals.node },
   },
 ])

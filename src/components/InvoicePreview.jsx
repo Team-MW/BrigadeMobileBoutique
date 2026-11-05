@@ -4,8 +4,10 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Printer, Download, FileText, X } from 'lucide-react'
 import html2canvas from 'html2canvas-pro'
 import { jsPDF } from 'jspdf'
+import { COMPANY } from '@/lib/company'
 
-const LOGO_BASE64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJAAAACQCAYAAAD8G9IAAAABGdBTUEAALGPC/xhBQAAACBjSFJNAAB6JgAAgIQAAPoAAACA6AAAdTAAAOpgAAA6mAAAF3CculE8AAAABmJLR0QA/wD/AP+gvaeTAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAB3RJTUUH6AQQEAsQCxa9LgAAD6ZJREFUeNrtnXeYFMXWx7+enp7+u1BSMtKC52e+qIf3vpfrB2XIaLc4VR0Hr+Ya4KVfh5Z9QdA488mTJ58bPHjwX+hzDJ2IriArmuGqPHfu3JqEhITJoeJXtBYLe7Hd9b4dVu9xg8UkZ7jLkNHWAuUZOVr4+GFToJQmBBkQg6K8vPzz5OTkB9pbTSFcdHqeOBKVmN3uW79+/W/tdntJqPgV3kTkKwXLwKczTaTJAGa49/QmAzJkdAWUSFR2DiZlqWHpNCPZFzQOI1pUYpzqwLp1656ku6EL0CVFLVS3ffr06WePHj06w+PxuMVrafYmUK0nk5aBL2eZILMvC44YbEUvQ0abXT8HDyMGqODzJ8wtFiijAYGun8vlsm3duvXRGTNm1GKcqqNq/1pCl66v0fyrwsLCxzMzM5cSjTchCB8yfoUa4Df/uY50WdGoo7OTiAwZ7QmFWEqT3puFjS9YIKOPkKEe4oVPCAm7KRcWFt4zfPjwvM5MU2gOXZ4MQG9ASUnJktTU1FktBdxpIHDzMS/85r068GF7J3xDyIQlQ0azQEJyeXjopWPg++csROM+jJ6V5Dk8ffr0ggEDBizsaqLqLmRFA+7q8vLy1YmJiZNbJCxRsmLtfjcJurNKJLDYlUWWISN0YxIeNPi8PGOBcYPDaixLnj+r1fp5v379aEBd2uinS9DlUR+8CfPnz8fr8GzdunUaBvJCFTwjSGNMDuA3V2rgH4+ZwOfliUa4rNIgQ0ZjFQVM+kQJprxZ5oiIqqamZvMzzzwzU9zX5UTVLcgKsXDhQk5MMKvetGnT/Q0NDeUY2AvWLBWBriDe+Luu0cAnj5pJh+dQVeIyZMQaUXlRZgkAVj5uhpuGq4UQSgiioit/Dofj+KpVq6bl5eU50ZDoqoB6U3SrR5v6xVu2bMkZOXLkt1qtVh+snRcFfVN89oMLHlpeDxodE+g8IkNGrBKVz8cD7wP4......[TRUNCATED]......lYgQ0ZjFQVM+kQJprxZ5oiIqqamZvMzzzwzU9zX5UTVLcgKsXDhQk5MMKvetGnT/Q0NDeUY2AvWLBWBriDe+Luu0cAnj5pJh+dQVeIyZMQaUXlRZgkAVj5uhpuGq4UQSgiioit/Dofj+KpVq6bl5eU50ZDoqoB6U3SrR5v6xVu2bMkZOXLkt1qtVh+snRcFfVN89oMLHlpeDxodE+g8IkNGrBKVz8cD7wP48gkT3H51i9nppJQGBTIbGhqq8/Pzb7zlllv2dXaGeo8iKwTNjC0oKLhz8ODBX6rVakVL1xogrB/d8NByO2i0MmHJiO0YFStaVL++Uh2O60cMAqfT6dy1a9dtOTk5G+lKPXQjdDuykhLWyZMnZ2ZmZn4orkKwwa6XdMsV3xxf7nLDg8vtoFABqFiGxLJkyIgVonJ7eVDjc/C4GW7NapmoUJoYFcc9Ho+/qKjo3qFDh37dHVb+egxZIegNKy4ufjE9PX2xGPhThLSwRMJavdcN9y+zA4eNOlVyHpaM2BDPc7p4MKkB8p6ywIQhYQXTSeDc7/ezp06dmnHppZeu6Iqavx5PVk0I69X09PSXwiIscYDWH/bA3Utt0OAF0Glk8T4Z0QulAqDeyUOSiYGvnzKTkrRwiIrneZKhXl5e/nRycvL/dmei6glkhdeHqxH+0tLSPOfrvXWvD3bYmTDpWVltVEaUdqPh4dIkFlbNNsOw5LASPgNEVURJui8lPz+JH5L+NYkvEleSrkXo30o6SRdJ5GekG4b0LSRNlHSR3BfDkP41iS8SjxgQ73vGDSQj8Z4Mku4/k+wJfCTuY4Qk/yHp/pNkUXSRdJF0kQZJ959J9kTSRX6SPVFCZ0kK6V+R7In3J/FCZFJ0kQZJFxka4aGXD0eE9C0kSZZEX7/XwUN6w7rS9XQeNuhxAwZkSH/dt5A0UdJF958MSXf/yUi6/2RIvEdy/0l8/UhG0t3TjKTX40n/f0n3nwyS7j8Z/t1/Mv9f958Mkp+f5BfJ/SfZ/yR7Iukiv552/3qS4f/nJ/HukXT3/xP3LSRddG+S7v5/0kXS/SfpokjSRXeTdP/J/X/S/e/J/Sf3n0R+kh9d+p0Mkp+f5P7T/Sfxd/9JfP1IRv86O+Tfp91/ujf5yZP1P119mHqP/o+G/wU0QhQh0D02gAAAAABJRU5ErkJggg==".replace(/\s/g, '');
+// Logo servi depuis /public (l'ancienne version encodée en base64 était tronquée et ne s'affichait pas)
+const LOGO_BASE64 = '/logo.png'
 
 // A robust helper to run html2canvas safely by temporarily cleaning oklch/oklab styles from the page's stylesheets
 const callHtml2CanvasSafely = async (element, options = {}) => {
@@ -102,10 +104,10 @@ const callHtml2CanvasSafely = async (element, options = {}) => {
 };
 
 export default function InvoicePreview({ invoice, isOpen, onClose }) {
-  if (!invoice) return null
-
+  // Les hooks doivent toujours être appelés avant tout "return" conditionnel
   const [zoomFactor, setZoomFactor] = useState(1)
   const [leftMargin, setLeftMargin] = useState(0)
+  const [openedAt] = useState(() => Date.now())
 
   useEffect(() => {
     if (!isOpen) return
@@ -126,6 +128,8 @@ export default function InvoicePreview({ invoice, isOpen, onClose }) {
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
   }, [isOpen, invoice])
+
+  if (!invoice) return null
 
   const handlePrint = () => {
     const content = document.getElementById('invoice-print')?.innerHTML
@@ -361,7 +365,7 @@ export default function InvoicePreview({ invoice, isOpen, onClose }) {
                 <div className="text-sm pt-2">
                   <p className="font-bold uppercase text-[9px] text-slate-400 tracking-wider">Date d'émission</p>
                   <p className="font-semibold text-slate-800">
-                    {new Date(invoice.createdAt || Date.now()).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })}
+                    {new Date(invoice.createdAt || openedAt).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })}
                   </p>
                 </div>
               </div>
@@ -371,10 +375,16 @@ export default function InvoicePreview({ invoice, isOpen, onClose }) {
               <div className="space-y-4">
                 <div className="border-l-4 border-slate-900 pl-4">
                   <p className="text-[10px] uppercase font-black text-slate-400 tracking-[0.2em] mb-2">Émetteur</p>
-                  <p className="text-sm font-bold text-slate-800">BRIGADE MOBILE</p>
-                  <p className="text-sm text-[#4b5563]">65 route de Blagnac</p>
-                  <p className="text-sm text-[#4b5563]">31200 Toulouse</p>
-                  <p className="text-[10px] font-mono mt-2 pt-2 border-t border-[#f3f4f6] text-slate-400">SIRET: 78899543900023</p>
+                  <p className="text-sm font-bold text-slate-800">{COMPANY.legalName}</p>
+                  <p className="text-xs text-[#6b7280]">{COMPANY.legalForm} — Nom commercial : {COMPANY.tradeName}</p>
+                  <p className="text-sm text-[#4b5563]">{COMPANY.street}</p>
+                  <p className="text-sm text-[#4b5563]">{COMPANY.zipCity}</p>
+                  <div className="text-[10px] font-mono mt-2 pt-2 border-t border-[#f3f4f6] text-slate-400 space-y-0.5">
+                    <p>SIRET : {COMPANY.siret}</p>
+                    <p>SIREN : {COMPANY.siren} — {COMPANY.rcs}</p>
+                    <p>TVA intracom. : {COMPANY.vat}</p>
+                    <p>NAF/APE : {COMPANY.naf}</p>
+                  </div>
                 </div>
               </div>
 
@@ -468,7 +478,8 @@ export default function InvoicePreview({ invoice, isOpen, onClose }) {
                 <div className="h-[1px] flex-1 bg-[#f3f4f6]"></div>
               </div>
               <p className="text-[10px] text-slate-400 leading-relaxed max-w-lg mx-auto">
-                BRIGADE MOBILE — SIRET: 78899543900023 — 65 route de Blagnac, 31200 Toulouse<br />
+                {COMPANY.legalName} ({COMPANY.tradeName}) — {COMPANY.legalForm} — {COMPANY.street}, {COMPANY.zipCity}<br />
+                SIRET : {COMPANY.siret} — {COMPANY.rcs} {COMPANY.siren} — TVA : {COMPANY.vat} — NAF : {COMPANY.naf}<br />
                 En cas de réparation, la garantie est de 3 mois (hors casse, oxydation ou intervention tiers). 
                 La facture doit être présentée pour toute réclamation.
               </p>

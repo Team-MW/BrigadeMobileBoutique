@@ -23,7 +23,6 @@ const REPAIRS = [
 
 export default function GrilleTarifaire() {
   const [prices, setPrices] = useState({});
-  const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -85,18 +84,6 @@ export default function GrilleTarifaire() {
     }
   };
 
-  const clearAll = async () => {
-    if (window.confirm("Êtes-vous sûr de vouloir tout effacer dans la base de données ?")) {
-      const { error } = await supabase
-        .from('grille_tarifaire')
-        .delete()
-        .neq('model', ''); // Deletes all rows
-        
-      if (!error) {
-        setPrices({});
-      }
-    }
-  };
 
   return (
     <div className="p-4 sm:p-8 max-w-full overflow-x-hidden animate-in fade-in zoom-in-95 duration-500 space-y-6">
@@ -112,7 +99,7 @@ export default function GrilleTarifaire() {
           onClick={() => {
             const loadPrices = async () => {
               setIsLoading(true);
-              const { data, error } = await supabase.from('grille_tarifaire').select('*');
+              const { data } = await supabase.from('grille_tarifaire').select('*');
               if (data) {
                 const loadedPrices = {};
                 data.forEach(item => {

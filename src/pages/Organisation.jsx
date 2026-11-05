@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useShop } from '@/context/ShopContext';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import {
   Plus,
@@ -83,6 +84,7 @@ const STATUS_COL_MAPPING = {
 };
 
 export default function Organisation() {
+  const { fetchData: refreshSales } = useShop();
   const [columns, setColumns] = useState({
     todo: [],
     inProgress: [],
@@ -108,12 +110,12 @@ export default function Organisation() {
 
   const generateId = () => Math.random().toString(36).substr(2, 9);
 
-  useEffect(() => {
-    loadTickets();
-  }, []);
+  const isDragging = useRef(false);
 
-  const loadTickets = async () => {
-    setLoading(true);
+
+  // "loading" vaut true au démarrage ; les rafraîchissements suivants sont silencieux
+  async function loadTickets(opts) {
+    const silent = opts?.silent === true;
     const { data, error } = await supabase
       .from('repair_tickets')
       .select('*')
@@ -121,8 +123,8 @@ export default function Organisation() {
 
     if (error) {
       const local = localStorage.getItem('local_tickets_v2');
-      if (local) setColumns(JSON.parse(local));
-      setLoading(false);
+      if (local && !silent) setColumns(JSON.parse(local));
+      if (!silent) setLoading(false);
       return;
     }
 
@@ -148,8 +150,25 @@ export default function Organisation() {
       });
       setColumns(newCols);
     }
-    setLoading(false);
-  };
+    if (!silent) setLoading(false);
+  }
+
+  useEffect(() => {
+    loadTickets();
+    // Rafraîchissement auto (nouveaux dépôts clients) : toutes les 20 s et au retour sur l'onglet,
+    // sauf pendant un glisser-déposer.
+    const silentRefresh = () => {
+      if (document.visibilityState === 'visible' && !isDragging.current) loadTickets({ silent: true });
+    };
+    const interval = setInterval(silentRefresh, 20000);
+    window.addEventListener('focus', silentRefresh);
+    document.addEventListener('visibilitychange', silentRefresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', silentRefresh);
+      document.removeEventListener('visibilitychange', silentRefresh);
+    };
+  }, []);
 
   const saveToSupabase = async (ticket) => {
     const { error } = await supabase
@@ -436,7 +455,7 @@ export default function Organisation() {
 
     if (!saleStatus) return;
 
-    const { type, clean } = parseTitle(ticket.title);
+    const { clean } = parseTitle(ticket.title);
     const parts = clean.split(' - ');
     const service = parts[0] ? parts[0].trim() : '';
     const phone = parts[1] ? parts[1].trim() : '';
@@ -459,6 +478,9 @@ export default function Organisation() {
     const { error } = await query;
     if (error) {
       console.warn('Silent warning syncing ticket status to sales:', error.message);
+    } else {
+      // Le statut de la vente a changé : on met à jour le suivi des ventes tout de suite
+      refreshSales({ silent: true });
     }
   };
 
@@ -527,7 +549,7 @@ export default function Organisation() {
         </div>
       ) : (
         <div className="flex-1 overflow-x-auto pb-6 snap-x snap-mandatory md:snap-none hide-scrollbar">
-          <DragDropContext onDragEnd={onDragEnd}>
+          <DragDropContext onDragStart={() => { isDragging.current = true; }} onDragEnd={(r) => { isDragging.current = false; return onDragEnd(r); }}>
             <div className="flex gap-5 items-start h-full px-1">
               
               {Object.entries(columns).map(([colId, colTickets]) => {

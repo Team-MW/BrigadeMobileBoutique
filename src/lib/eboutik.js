@@ -35,7 +35,7 @@ class EboutikClient {
       return `Basic ${window.btoa(creds)}`;
     }
     // Fallback Node.js pour les scripts de test ou d'arrière-plan
-    return `Basic ${Buffer.from(creds).toString('base64')}`;
+    return `Basic ${globalThis.Buffer.from(creds).toString('base64')}`;
   }
 
   /**

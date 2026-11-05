@@ -9,19 +9,22 @@ export default function Stagiaires() {
   const [nom, setNom] = useState('');
   const [prenom, setPrenom] = useState('');
 
+  // Appelée au montage uniquement ("loading" vaut déjà true)
   const fetchStagiaires = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('stagiaires')
-      .select('*')
-      .order('created_at', { ascending: false });
-      
-    if (error) {
-      console.error('Error fetching stagiaires:', error);
-    } else {
-      setStagiaires(data || []);
+    try {
+      const { data, error } = await supabase
+        .from('stagiaires')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error('Error fetching stagiaires:', error);
+      } else {
+        setStagiaires(data || []);
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {

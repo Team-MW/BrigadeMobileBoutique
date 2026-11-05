@@ -11,16 +11,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow
 } from '@/components/ui/table'
-import { useNavigate } from 'react-router-dom'
 import {
   Plus, Search, Filter, Edit, Trash2, Wrench, ShoppingBag,
   CheckCircle, Clock, AlertCircle, Download, ChevronUp, ChevronDown,
-  X, Euro, TrendingUp, FileText, RefreshCw, Smartphone, Printer, Upload
+  X, Euro, TrendingUp, FileText, RefreshCw, Smartphone, Printer, Upload, CalendarDays
 } from 'lucide-react'
 import PatternLock from '@/components/PatternLock'
 import { cn } from '@/lib/utils'
 import html2canvas from 'html2canvas-pro'
 import { jsPDF } from 'jspdf'
+import { localToday } from '@/lib/date'
 
 const STATUS_CONFIG = {
   'Terminé': { badge: 'success', icon: CheckCircle, color: 'text-green-400' },
@@ -81,7 +81,6 @@ const emptyForm = {
 
 export default function Ventes() {
   const { sales, fetchData, addSale, updateSale, deleteSale, addInvoice, loading, isWorking } = useShop()
-  const navigate = useNavigate()
   const [search, setSearch] = useState(() => {
     return localStorage.getItem('sales_search_filter') || '';
   });
@@ -90,8 +89,8 @@ export default function Ventes() {
     // Clear the filter from storage immediately to prevent it from persisting on reload
     localStorage.removeItem('sales_search_filter');
   }, []);
-  const [filterStatus, setFilterStatus] = useState('all')
-  const [filterType, setFilterType] = useState('all')
+  const [filterStatus] = useState('all')
+  const [filterType] = useState('all')
   const [filterMonth, setFilterMonth] = useState('all')
 
   const availableMonths = useMemo(() => {
@@ -117,7 +116,6 @@ export default function Ventes() {
   }
   const [sortField, setSortField] = useState('date')
   const [sortDir, setSortDir] = useState('desc')
-  const [selectedSale, setSelectedSale] = useState(null)
   const [activeInvoice, setActiveInvoice] = useState(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingSale, setEditingSale] = useState(null)
@@ -276,7 +274,8 @@ export default function Ventes() {
       ].some(v => v.toLowerCase().includes(q))
       const matchStatus = filterStatus === 'all' || s.status === filterStatus
       const matchType = filterType === 'all' || s.type === filterType
-      const matchMonth = filterMonth === 'all' || (s.date && s.date.startsWith(filterMonth))
+      const matchMonth = filterMonth === 'all'
+        || (filterMonth === 'today' ? s.date === localToday() : (s.date && s.date.startsWith(filterMonth)))
       return matchSearch && matchStatus && matchType && matchMonth
     })
     .sort((a, b) => {
@@ -533,7 +532,7 @@ export default function Ventes() {
     <div className="flex-1 flex flex-col min-h-screen relative overflow-hidden">
       {/* Global Loading Overlay */}
       {isWorking && (
-        <div className="absolute inset-0 z-[100] flex items-center justify-center bg-background/40 backdrop-blur-[2px] transition-all duration-300">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/40 backdrop-blur-[2px] transition-all duration-300">
           <div className="bg-card/80 p-6 rounded-2xl border border-border/50 shadow-2xl flex flex-col items-center gap-4 animate-in fade-in zoom-in duration-300">
             <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
             <p className="text-sm font-bold tracking-tight animate-pulse">Traitement en cours...</p>
@@ -574,9 +573,9 @@ export default function Ventes() {
         </div>
 
         {/* Controls */}
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
           {/* Search */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 sm:min-w-[260px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               placeholder="Rechercher par client, téléphone, service..."
@@ -591,6 +590,21 @@ export default function Ventes() {
             )}
           </div>
 
+          {/* Today quick filter */}
+          <Button
+            variant="outline"
+            onClick={() => setFilterMonth(filterMonth === 'today' ? 'all' : 'today')}
+            className={`gap-2 h-10 px-4 rounded-lg font-bold transition-all ${filterMonth === 'today' ? 'bg-primary text-primary-foreground border-primary hover:bg-primary/90' : 'bg-secondary/50 border-border hover:bg-secondary'}`}
+          >
+            <CalendarDays className="w-4 h-4" />
+            Aujourd'hui
+            {filterMonth === 'today' && (
+              <span className="ml-1 text-[11px] font-black bg-primary-foreground/20 rounded-full px-2 py-0.5">
+                {sales.filter(s => s.date === localToday()).length}
+              </span>
+            )}
+          </Button>
+
           {/* Month Filter */}
           <select 
             className="h-10 px-3 rounded-lg border border-border bg-background text-sm min-w-[150px]"
@@ -598,6 +612,7 @@ export default function Ventes() {
             onChange={(e) => setFilterMonth(e.target.value)}
           >
             <option value="all">Tous les mois</option>
+            <option value="today">Aujourd'hui</option>
             {availableMonths.map(m => (
               <option key={m} value={m}>{formatMonth(m)}</option>
             ))}
