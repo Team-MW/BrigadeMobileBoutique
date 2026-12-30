@@ -1,56 +1,9 @@
 import { jsPDF } from 'jspdf'
 import { COMPANY } from '@/lib/company'
-
-// Palette (alignée sur le logo : bleu ciel + jaune, sur fond marine)
-const NAVY = [22, 50, 92]
-const NAVY_SOFT = [71, 95, 133]
-const SKY = [125, 211, 252]
-const YELLOW = [250, 204, 21]
-const INK = [30, 41, 59]
-const MUTED = [100, 116, 139]
-const CARD_BG = [244, 247, 251]
-const BORDER = [226, 232, 240]
-
-const PAGE_W = 210
-const PAGE_H = 297
-const M = 18 // marge latérale
-const CONTENT_W = PAGE_W - M * 2
-
-// ---------- Logo (recadré + coins arrondis, mis en cache) ----------
-let logoPromise = null
-function loadLogo() {
-  if (logoPromise) return logoPromise
-  logoPromise = new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => {
-      // Zone utile du logo source (1024x1024) : on retire le grand fond gris
-      const sx = 80, sy = 235, sw = 820, sh = 515
-      const outW = 600
-      const outH = Math.round((outW * sh) / sw)
-      const canvas = document.createElement('canvas')
-      canvas.width = outW
-      canvas.height = outH
-      const ctx = canvas.getContext('2d')
-      // Fond = couleur du bandeau, pour exporter en JPEG (PDF léger) avec coins arrondis
-      ctx.fillStyle = `rgb(${NAVY.join(',')})`
-      ctx.fillRect(0, 0, outW, outH)
-      const r = 48
-      ctx.beginPath()
-      ctx.moveTo(r, 0)
-      ctx.arcTo(outW, 0, outW, outH, r)
-      ctx.arcTo(outW, outH, 0, outH, r)
-      ctx.arcTo(0, outH, 0, 0, r)
-      ctx.arcTo(0, 0, outW, 0, r)
-      ctx.closePath()
-      ctx.clip()
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH)
-      resolve({ data: canvas.toDataURL('image/jpeg', 0.9), ratio: outW / outH })
-    }
-    img.onerror = () => resolve(null)
-    img.src = '/logo.png'
-  })
-  return logoPromise
-}
+import {
+  NAVY, NAVY_SOFT, YELLOW, INK, MUTED, CARD_BG, BORDER, PAGE_W, PAGE_H, M, CONTENT_W, HEADER_H,
+  loadLogo, setColor, drawBrandHeader, drawBrandFooter,
+} from '@/lib/pdfBrand'
 
 // ---------- Helpers ----------
 export function formatDateFr(isoDate) {
@@ -58,17 +11,22 @@ export function formatDateFr(isoDate) {
   return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-export function makeReference(isoDate) {
+export function makeReference(isoDate, type = 'non_reparable') {
   const d = isoDate ? isoDate.replace(/-/g, '') : new Date().toISOString().slice(0, 10).replace(/-/g, '')
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase()
-  return `ANR-${d}-${rand}`
+  return `${type === 'reparable' ? 'AR' : 'ANR'}-${d}-${rand}`
 }
 
-const setColor = (pdf, kind, rgb) => {
-  if (kind === 'text') pdf.setTextColor(...rgb)
-  else if (kind === 'fill') pdf.setFillColor(...rgb)
-  else pdf.setDrawColor(...rgb)
+// Change le préfixe d'une référence existante quand on passe d'un type d'attestation à l'autre.
+export const retypeReference = (ref, type) => String(ref || '').replace(/^A(N)?R-/, type === 'reparable' ? 'AR-' : 'ANR-')
+
+const TITLES = {
+  non_reparable: { title: 'ATTESTATION DE NON-RÉPARABILITÉ', subject: 'Attestation de non-réparabilité', file: 'non_reparabilite' },
+  reparable: { title: 'ATTESTATION DE RÉPARABILITÉ', subject: 'Attestation de réparabilité', file: 'reparabilite' },
 }
+const eur = (n) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(n) || 0).replace(/[\u202f\u00a0]/g, ' ')
+export const repairsTotal = (repairs = []) =>
+  Math.round(repairs.reduce((s, r) => s + (Number(r.price) || 0) * (Number(r.quantity) || 1), 0) * 100) / 100
 
 const lines = (text) => (text || '').split('\n').map(l => l.trim()).filter(Boolean)
 
@@ -115,52 +73,26 @@ export async function buildAttestationPdf(data) {
   const rep = (data.representative || COMPANY.representative).trim()
   const city = data.city || COMPANY.city
 
+  const kind = TITLES[data.type] ? data.type : 'non_reparable'
+  const T = TITLES[kind]
+  const repairs = (data.repairs || []).filter((r) => String(r.description || '').trim() || Number(r.price))
   pdf.setProperties({
-    title: `Attestation de non-réparabilité - ${data.clientName || ''}`.trim(),
+    title: `${T.subject} - ${data.clientName || ''}`.trim(),
     author: COMPANY.legalName,
-    subject: 'Attestation de non-réparabilité',
+    subject: T.subject,
     creator: `${COMPANY.legalName} (${COMPANY.tradeName})`,
   })
 
   // ---- Bandeau d'en-tête ----
-  const headerH = 46
-  setColor(pdf, 'fill', NAVY)
-  pdf.rect(0, 0, PAGE_W, headerH, 'F')
-  setColor(pdf, 'fill', YELLOW)
-  pdf.rect(0, headerH, PAGE_W, 2.2, 'F')
-  setColor(pdf, 'fill', SKY)
-  pdf.rect(0, headerH + 2.2, PAGE_W, 0.8, 'F')
-
-  let textX = M
-  if (logo) {
-    const lh = 28
-    const lw = lh * logo.ratio
-    pdf.addImage(logo.data, 'JPEG', M, (headerH - lh) / 2, lw, lh)
-    textX = M + lw + 7
-  }
-
-  pdf.setFont('helvetica', 'bold')
-  pdf.setFontSize(22)
-  setColor(pdf, 'text', [255, 255, 255])
-  pdf.text(COMPANY.legalName, textX, 17)
-
-  pdf.setFontSize(8.5)
-  setColor(pdf, 'text', SKY)
-  pdf.text(COMPANY.tagline.toUpperCase(), textX, 23, { charSpace: 0.3 })
-
-  pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(8.5)
-  setColor(pdf, 'text', [226, 232, 240])
-  pdf.text(`${COMPANY.street}, ${COMPANY.zipCity}`, textX, 30)
-  pdf.text(`${COMPANY.phone}  ·  ${COMPANY.email}`, textX, 35)
-  pdf.text(`SIRET : ${COMPANY.siret}`, textX, 40)
+  drawBrandHeader(pdf, logo)
+  const headerH = HEADER_H
 
   // ---- Titre ----
   let y = headerH + 18
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(19)
   setColor(pdf, 'text', NAVY)
-  pdf.text('ATTESTATION DE NON-RÉPARABILITÉ', M, y)
+  pdf.text(T.title, M, y)
 
   y += 7
   pdf.setFont('helvetica', 'normal')
@@ -193,7 +125,7 @@ export async function buildAttestationPdf(data) {
     pdf.setFont('helvetica', 'bold')
     pdf.setFontSize(7.5)
     setColor(pdf, 'text', NAVY_SOFT)
-    pdf.text('CONSTAT TECHNIQUE', M, y, { charSpace: 0.6 })
+    pdf.text(kind === 'reparable' ? 'DOMMAGES CONSTATÉS' : 'CONSTAT TECHNIQUE', M, y, { charSpace: 0.6 })
     y += 3
     pdf.setFont('helvetica', 'normal')
     pdf.setFontSize(10)
@@ -207,12 +139,61 @@ export async function buildAttestationPdf(data) {
     y += boxH + 9
   }
 
+  // ---- Réparations nécessaires et coût (attestation de réparabilité) ----
+  const total = repairsTotal(repairs)
+  if (kind === 'reparable' && repairs.length) {
+    pdf.setFont('helvetica', 'bold')
+    pdf.setFontSize(7.5)
+    setColor(pdf, 'text', NAVY_SOFT)
+    pdf.text('REMISE EN ÉTAT NÉCESSAIRE', M, y, { charSpace: 0.6 })
+    y += 3
+    setColor(pdf, 'fill', NAVY)
+    pdf.roundedRect(M, y, CONTENT_W, 7.5, 1.5, 1.5, 'F')
+    pdf.setFontSize(7.5)
+    setColor(pdf, 'text', [255, 255, 255])
+    pdf.text('DÉSIGNATION', M + 4, y + 5)
+    pdf.text('QTÉ', PAGE_W - M - 52, y + 5, { align: 'center' })
+    pdf.text('MONTANT TTC', PAGE_W - M - 4, y + 5, { align: 'right' })
+    y += 7.5
+    repairs.forEach((r, i) => {
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(9.5)
+      const desc = pdf.splitTextToSize(String(r.description || '-'), CONTENT_W - 75)
+      const rowH = Math.max(7.5, desc.length * 4.4 + 3.2)
+      if (i % 2 === 1) {
+        setColor(pdf, 'fill', CARD_BG)
+        pdf.rect(M, y, CONTENT_W, rowH, 'F')
+      }
+      setColor(pdf, 'text', INK)
+      pdf.text(desc, M + 4, y + 5)
+      pdf.text(String(Number(r.quantity) || 1), PAGE_W - M - 52, y + 5, { align: 'center' })
+      pdf.setFont('helvetica', 'bold')
+      pdf.text(eur((Number(r.price) || 0) * (Number(r.quantity) || 1)), PAGE_W - M - 4, y + 5, { align: 'right' })
+      y += rowH
+    })
+    setColor(pdf, 'fill', NAVY)
+    pdf.roundedRect(PAGE_W - M - 80, y + 2, 80, 9, 1.5, 1.5, 'F')
+    pdf.setFont('helvetica', 'bold')
+    pdf.setFontSize(9.5)
+    setColor(pdf, 'text', [255, 255, 255])
+    pdf.text('COÛT TOTAL TTC', PAGE_W - M - 77, y + 8)
+    pdf.setFontSize(11)
+    pdf.text(eur(total), PAGE_W - M - 3, y + 8.2, { align: 'right' })
+    y += 18
+  }
+
   // ---- Corps ----
   pdf.setFont('helvetica', 'normal')
   pdf.setFontSize(10.5)
   setColor(pdf, 'text', INK)
-  const para1 = `Je soussigné, ${rep}, représentant de ${COMPANY.legalName}, atteste, après examen de l'appareil mentionné ci-dessus, que celui-ci est non réparable.`
-  const para2 = 'La présente attestation est établie à la demande du client pour servir et valoir ce que de droit.'
+  let para1 = `Je soussigné, ${rep}, représentant de ${COMPANY.legalName}, atteste, après examen de l'appareil mentionné ci-dessus, que celui-ci est non réparable.`
+  let para2 = 'La présente attestation est établie à la demande du client pour servir et valoir ce que de droit.'
+  if (kind === 'reparable') {
+    para1 = `Je soussigné, ${rep}, représentant de ${COMPANY.legalName}, atteste, après examen de l'appareil mentionné ci-dessus, que celui-ci est réparable`
+      + (repairs.length ? ` et que le coût de sa remise en état (pièces et main-d'œuvre) s'élève à ${eur(total)} TTC, selon le détail ci-dessus.` : '.')
+      + (data.repairDelay ? ` Durée d'immobilisation estimée : ${data.repairDelay}.` : '')
+    para2 = 'La présente attestation est établie à la demande du client pour servir et valoir ce que de droit, notamment auprès de son assureur. Les prix indiqués sont valables 30 jours.'
+  }
   const p1 = pdf.splitTextToSize(para1, CONTENT_W)
   pdf.text(p1, M, y, { lineHeightFactor: 1.5 })
   y += p1.length * 5.6 + 4
@@ -224,7 +205,12 @@ export async function buildAttestationPdf(data) {
   y += 12
 
   // ---- Signature + cachet ----
-  const blockTop = Math.min(y, PAGE_H - 30 - 44)
+  // Bloc signature + cachet : sur une nouvelle page s'il ne tient plus sous le texte.
+  let blockTop = y
+  if (blockTop > PAGE_H - 30 - 44) {
+    pdf.addPage()
+    blockTop = 24
+  }
   pdf.setFont('helvetica', 'bold')
   pdf.setFontSize(10.5)
   setColor(pdf, 'text', INK)
@@ -271,24 +257,11 @@ export async function buildAttestationPdf(data) {
   pdf.text(COMPANY.email, cx, st.y + 29, { align: 'center' })
   pdf.text(`SIRET : ${COMPANY.siret}`, cx, st.y + 33.5, { align: 'center' })
 
-  // ---- Pied de page ----
-  const fy = PAGE_H - 16
-  setColor(pdf, 'fill', YELLOW)
-  pdf.rect(M, fy - 4, 18, 0.9, 'F')
-  setColor(pdf, 'draw', BORDER)
-  pdf.setLineWidth(0.3)
-  pdf.line(M + 20, fy - 3.55, PAGE_W - M, fy - 3.55)
-  pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(7)
-  setColor(pdf, 'text', MUTED)
-  pdf.text(
-    `${COMPANY.legalName} (${COMPANY.tradeName}) · ${COMPANY.legalForm} · ${COMPANY.street}, ${COMPANY.zipCity} · SIRET ${COMPANY.siret}`,
-    PAGE_W / 2, fy + 1, { align: 'center' }
-  )
-  pdf.text(
-    `${COMPANY.rcs} ${COMPANY.siren} · TVA intracom. ${COMPANY.vat} · NAF ${COMPANY.naf} · Réf. ${data.reference}`,
-    PAGE_W / 2, fy + 5, { align: 'center' }
-  )
+  // ---- Pied de page (chaque page) ----
+  for (let i = 1; i <= pdf.getNumberOfPages(); i++) {
+    pdf.setPage(i)
+    drawBrandFooter(pdf, data.reference)
+  }
 
   return pdf
 }
@@ -297,5 +270,5 @@ export function attestationFileName(data) {
   const name = (data.clientName || 'client')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '')
-  return `Attestation_non_reparabilite_${name || 'client'}.pdf`
+  return `Attestation_${(TITLES[data.type] || TITLES.non_reparable).file}_${name || 'client'}.pdf`
 }

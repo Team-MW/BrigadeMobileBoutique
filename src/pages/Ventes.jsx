@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useShop } from '@/context/ShopContext'
 import Header from '@/components/Header'
-import InvoicePreview from '@/components/InvoicePreview'
+import { useNavigate } from 'react-router-dom'
+import { invoiceForSale } from '@/lib/documents'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,9 +15,18 @@ import {
 import {
   Plus, Search, Filter, Edit, Trash2, Wrench, ShoppingBag,
   CheckCircle, Clock, AlertCircle, Download, ChevronUp, ChevronDown,
-  X, Euro, TrendingUp, FileText, RefreshCw, Smartphone, Printer, Upload, CalendarDays
+  X, Euro, TrendingUp, FileText, RefreshCw, Smartphone, Printer, Upload, CalendarDays,
+  ScanLine, Camera, Image as ImageIcon, Recycle
 } from 'lucide-react'
 import PatternLock from '@/components/PatternLock'
+import MagicImei from '@/components/MagicImei'
+import ImeiPhotoDialog from '@/components/ImeiPhotoDialog'
+import { imeiHint, lookupTac, onlyDigits } from '@/lib/imei'
+import {
+  DEFAULT_QR_SETTINGS, QR_STATUSES, loadQrSettings, guessCategory, categoryOf, qrEligibility, clientRemaining,
+  attachImeiPhoto, deleteImeiPhotoFile, saleRef,
+} from '@/lib/qualirepar'
+import { COMPANY } from '@/lib/company'
 import { cn } from '@/lib/utils'
 import html2canvas from 'html2canvas-pro'
 import { jsPDF } from 'jspdf'
@@ -77,10 +87,42 @@ const emptyForm = {
   notes: '',
   imei: '',
   unlockCode: '',
+  qualirepar: false,
+  qualirepar_category: '',
+  qualirepar_bonus: '',
+}
+
+const isRepair = (s) => s.type === 'Réparation'
+const isOpen = (s) => s.status !== 'Terminé'
+const TYPE_TABS = [['reparations', 'Réparations'], ['ventes', 'Ventes'], ['tout', 'Tout']]
+const euroFr = (n) => `${(Number(n) || 0).toFixed(2).replace('.', ',')} €`
+
+// Onglets compacts (type de fiche, avancement).
+function Segmented({ options, value, onChange }) {
+  return (
+    <div className="inline-flex rounded-lg border border-border bg-secondary/50 p-1">
+      {options.map(([key, label, count]) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          className={cn(
+            'h-8 px-2.5 sm:px-3 rounded-md text-sm font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap',
+            value === key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          {label}
+          {count !== undefined && (
+            <span className={cn('text-[11px] font-bold rounded-full px-1.5', value === key ? 'bg-[hsl(var(--primary)/0.2)] text-primary' : 'bg-secondary')}>{count}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 export default function Ventes() {
-  const { sales, fetchData, addSale, updateSale, deleteSale, addInvoice, loading, isWorking } = useShop()
+  const { sales, fetchData, addSale, updateSale, deleteSale, loading, isWorking } = useShop()
   const [search, setSearch] = useState(() => {
     return localStorage.getItem('sales_search_filter') || '';
   });
@@ -89,9 +131,24 @@ export default function Ventes() {
     // Clear the filter from storage immediately to prevent it from persisting on reload
     localStorage.removeItem('sales_search_filter');
   }, []);
-  const [filterStatus] = useState('all')
-  const [filterType] = useState('all')
+  const [typeTab, setTypeTab] = useState(() => localStorage.getItem('ventes_type_tab') || 'tout')
+  const [statusTab, setStatusTab] = useState(() => localStorage.getItem('ventes_status_tab') || 'tous')
   const [filterMonth, setFilterMonth] = useState('all')
+  const [magicOpen, setMagicOpen] = useState(false)
+  const [photoSale, setPhotoSale] = useState(null)
+  const [qrSettings, setQrSettings] = useState(DEFAULT_QR_SETTINGS)
+  const [qrWarranty, setQrWarranty] = useState(false)
+  const [pendingPhoto, setPendingPhoto] = useState(null)
+  const [imeiModel, setImeiModel] = useState(null)
+
+  useEffect(() => {
+    let alive = true
+    loadQrSettings().then((v) => { if (alive) setQrSettings(v) }).catch(() => {})
+    return () => { alive = false }
+  }, [])
+
+  const chooseTypeTab = (k) => { setTypeTab(k); localStorage.setItem('ventes_type_tab', k) }
+  const chooseStatusTab = (k) => { setStatusTab(k); localStorage.setItem('ventes_status_tab', k) }
 
   const availableMonths = useMemo(() => {
     const months = new Set()
@@ -116,7 +173,7 @@ export default function Ventes() {
   }
   const [sortField, setSortField] = useState('date')
   const [sortDir, setSortDir] = useState('desc')
-  const [activeInvoice, setActiveInvoice] = useState(null)
+  const navigate = useNavigate()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingSale, setEditingSale] = useState(null)
   const [form, setForm] = useState(emptyForm)
@@ -138,21 +195,27 @@ export default function Ventes() {
     
     const clientPhone = activeSale.clientphone || activeSale.clientPhone || ''
     const unlockCode = activeSale.unlock_code || activeSale.unlockCode || ''
-    const formattedDate = new Date(activeSale.date || Date.now()).toLocaleDateString('fr-FR')
-    const receiptNo = activeSale.id ? (String(activeSale.id).includes('-') ? `BM-${String(activeSale.id).split('-')[0].toUpperCase()}` : String(activeSale.id)) : 'PROVISOIRE'
+    const formattedDate = new Date(activeSale.date || localToday()).toLocaleDateString('fr-FR')
+    const receiptNo = activeSale.id ? saleRef(activeSale) : 'PROVISOIRE'
     const totalTTC = parseFloat(activeSale.price || 0).toFixed(2)
     const acompteVal = parseFloat(activeSale.acompte || 0)
-    const resteVal = parseFloat(activeSale.price || 0) - acompteVal
-    
+    const bonusVal = activeSale.qualirepar ? (parseFloat(activeSale.qualirepar_bonus) || 0) : 0
+    const resteVal = parseFloat(activeSale.price || 0) - acompteVal - bonusVal
+    const bonusHTML = bonusVal > 0 ? `
+        <div style="display: flex; justify-content: space-between; margin: 2px 0;">
+          <span>Bonus réparation QualiRépar :</span>
+          <span>-${bonusVal.toFixed(2)} €</span>
+        </div>` : ''
+
     let paymentStatusHTML = ''
     if (resteVal <= 0) {
-      paymentStatusHTML = `
+      paymentStatusHTML = `${bonusHTML}
         <div style="text-align: center; margin-top: 6px; padding: 6px; background-color: #d1e7dd; border: 1px solid #badbcc; border-radius: 4px; font-weight: bold; color: #0f5132; font-size: 10px;">
           RÈGLEMENT TOTAL EFFECTUÉ
         </div>
       `
     } else if (acompteVal > 0) {
-      paymentStatusHTML = `
+      paymentStatusHTML = `${bonusHTML}
         <div style="display: flex; justify-content: space-between; margin: 2px 0;">
           <span>Acompte déposé :</span>
           <span>-${acompteVal.toFixed(2)} €</span>
@@ -163,7 +226,7 @@ export default function Ventes() {
         </div>
       `
     } else {
-      paymentStatusHTML = `
+      paymentStatusHTML = `${bonusHTML}
         <div style="display: flex; justify-content: space-between; margin: 4px 0 0 0; font-size: 11px; font-weight: 900; border-top: 1px dashed #000; padding-top: 4px;">
           <span>RESTE À PAYER :</span>
           <span>${resteVal.toFixed(2)} €</span>
@@ -176,7 +239,7 @@ export default function Ventes() {
         <div style="text-align: center; margin-bottom: 12px;">
           <h1 style="font-size: 15px; font-weight: 900; margin: 0; text-transform: uppercase; letter-spacing: 0.5px;">BRIGADE MOBILE</h1>
           <p style="font-size: 8px; color: #4b5563; margin: 2px 0 0 0;">65 route de Blagnac, 31200 Toulouse</p>
-          <p style="font-size: 8px; color: #4b5563; margin: 1px 0 0 0;">Tél: 05 xx xx xx xx</p>
+          <p style="font-size: 8px; color: #4b5563; margin: 1px 0 0 0;">Tél: ${COMPANY.phone}</p>
         </div>
         
         <div style="border-top: 1px dashed #000; margin: 8px 0;"></div>
@@ -259,21 +322,25 @@ export default function Ventes() {
   }
 
   // ─── Filter & Sort ───────────────────────────────────────────────
+  const inTypeTab = (s) => typeTab === 'tout' || (typeTab === 'reparations' ? isRepair(s) : !isRepair(s))
+  const typeScoped = sales.filter(inTypeTab)
+  const statusCounts = {
+    en_cours: typeScoped.filter(isOpen).length,
+    termines: typeScoped.filter(s => !isOpen(s)).length,
+    tous: typeScoped.length,
+  }
+  const q = search.trim().toLowerCase()
+  const qDigits = /^[\d\s.+-]+$/.test(q) ? onlyDigits(q) : ''
   const filtered = sales
     .filter(s => {
-      const q = search.toLowerCase()
+      // Nom, téléphone, n° de fiche (BM-…), IMEI, modèle, prestation…
       const matchSearch = !q || [
-        s.client || '', 
-        s.phone || '', 
-        s.service || '', 
-        s.status || '', 
-        s.type || '', 
-        s.clientPhone || '',
-        s.paymentMethod || '',
-        s.email || ''
-      ].some(v => v.toLowerCase().includes(q))
-      const matchStatus = filterStatus === 'all' || s.status === filterStatus
-      const matchType = filterType === 'all' || s.type === filterType
+        s.client, s.phone, s.service, s.status, s.type, s.clientPhone, s.paymentMethod, s.email,
+        s.imei, saleRef(s), s.notes, s.qualirepar ? 'qualirepar' : '',
+      ].some(v => String(v || '').toLowerCase().includes(q))
+        || (qDigits.length >= 4 && [s.clientPhone, s.imei].some(v => onlyDigits(v).includes(qDigits)))
+      const matchStatus = statusTab === 'tous' || (statusTab === 'en_cours' ? isOpen(s) : !isOpen(s))
+      const matchType = inTypeTab(s)
       const matchMonth = filterMonth === 'all'
         || (filterMonth === 'today' ? s.date === localToday() : (s.date && s.date.startsWith(filterMonth)))
       return matchSearch && matchStatus && matchType && matchMonth
@@ -309,13 +376,22 @@ export default function Ventes() {
   }
 
   // ─── Form handlers ────────────────────────────────────────────────
-  const openAdd = () => {
-    setForm({ ...emptyForm, date: new Date().toISOString().split('T')[0] })
+  // prefill : champs déjà connus (ex. modèle et IMEI trouvés par Magic IMEI).
+  const openAdd = (prefill = {}) => {
+    setForm({ ...emptyForm, date: localToday(), ...prefill })
     setEditingSale(null)
     setFormErrors({})
     setCustomService('')
     setUnlockType('code')
+    setQrWarranty(false)
+    setPendingPhoto(null)
+    setImeiModel(null)
     setDialogOpen(true)
+  }
+
+  const createFromImei = (prefill) => {
+    setMagicOpen(false)
+    openAdd({ type: 'Réparation', ...prefill })
   }
 
   const openEdit = (sale) => {
@@ -329,7 +405,36 @@ export default function Ventes() {
     setFormErrors({})
     setCustomService(SERVICES.includes(sale.service) ? '' : sale.service)
     setUnlockType(sale.unlockCode && sale.unlockCode.startsWith('Schéma:') ? 'schema' : 'code')
+    setQrWarranty(Boolean(sale.qualirepar)) // déjà confirmé à la création du dossier
+    setPendingPhoto(null)
+    setImeiModel(null)
     setDialogOpen(true)
+  }
+
+  // QualiRépar : catégorie devinée d'après le modèle, bonus pris dans le barème.
+  const qrActive = form.type === 'Réparation' && Boolean(form.qualirepar)
+  const qrCheck = qrEligibility({ settings: qrSettings, categoryId: form.qualirepar_category, price: form.price, outOfWarranty: qrWarranty })
+  const toggleQr = (on) => {
+    if (!on) { setForm(prev => ({ ...prev, qualirepar: false })); return }
+    const cat = form.qualirepar_category || guessCategory(form.phone) || 'telephone'
+    setForm(prev => ({ ...prev, qualirepar: true, qualirepar_category: cat, qualirepar_bonus: categoryOf(qrSettings, cat)?.bonus ?? '' }))
+    if (formErrors.qualirepar) setFormErrors(prev => ({ ...prev, qualirepar: '' }))
+  }
+  const chooseQrCategory = (cat) => {
+    setForm(prev => ({ ...prev, qualirepar_category: cat, qualirepar_bonus: categoryOf(qrSettings, cat)?.bonus ?? '' }))
+  }
+
+  // IMEI saisi : clé vérifiée, chiffres remis au propre, modèle proposé si le code TAC est connu.
+  const imeiCheck = imeiHint(form.imei)
+  const onImeiBlur = async () => {
+    const h = imeiHint(form.imei)
+    if (!h?.ok || !h.tac) { setImeiModel(null); return }
+    if (h.imei !== form.imei) handleChange('imei', h.imei)
+    try {
+      setImeiModel(await lookupTac(h.tac))
+    } catch {
+      setImeiModel(null)
+    }
   }
 
   const validateForm = () => {
@@ -339,6 +444,9 @@ export default function Ventes() {
     const service = form.service === 'Autre' ? customService : form.service
     if (!service.trim()) errors.service = 'Service requis'
     if (form.price === '' || isNaN(form.price)) errors.price = 'Prix valide requis'
+    if (qrActive && !qrCheck.ok) {
+      errors.qualirepar = `Bonus QualiRépar impossible : ${qrCheck.checks.find(c => !c.ok).label.toLowerCase()}.`
+    }
     return errors
   }
 
@@ -348,15 +456,43 @@ export default function Ventes() {
     if (Object.keys(errors).length > 0) { setFormErrors(errors); return }
     
     const finalService = form.service === 'Autre' ? customService : form.service
-    const saleData = { ...form, service: finalService, imei: form.imei, unlockCode: form.unlockCode }
-    
+    const saleData = {
+      ...form,
+      service: finalService,
+      imei: form.imei,
+      unlockCode: form.unlockCode,
+      qualirepar: qrActive,
+      qualirepar_category: qrActive ? form.qualirepar_category : null,
+      qualirepar_bonus: qrActive ? qrCheck.bonus : null,
+    }
+    // Statut du dossier et photo se gèrent ailleurs (page QualiRépar, bouton photo) : ne pas renvoyer
+    // une valeur lue à l'ouverture du formulaire, qui écraserait un changement fait entre-temps.
+    for (const key of ['qualirepar_status', 'qualirepar_ref', 'qualirepar_declared_at', 'qualirepar_paid_at', 'imei_photo_path']) {
+      delete saleData[key]
+    }
+
+    // Photo de l'IMEI choisie dans le formulaire : envoyée une fois la fiche enregistrée.
+    const sendPhoto = async (sale) => {
+      if (!pendingPhoto || !sale?.id) return
+      try {
+        await attachImeiPhoto(sale, pendingPhoto)
+        fetchData({ silent: true })
+      } catch (err) {
+        alert(`Fiche enregistrée, mais la photo n'a pas pu être envoyée : ${err.message}`)
+      }
+    }
+
     if (editingSale) {
-      await updateSale(editingSale, saleData)
-      setDialogOpen(false)
+      const ok = await updateSale(editingSale, saleData)
+      if (ok) {
+        setDialogOpen(false)
+        await sendPhoto({ id: editingSale, imei_photo_path: form.imei_photo_path })
+      }
     } else {
       const result = await addSale(saleData)
       if (result) {
         setDialogOpen(false)
+        await sendPhoto(result)
         generateReceiptPDF(result)
       } else {
         alert("Erreur lors de l'enregistrement de la vente. Veuillez vérifier votre connexion.")
@@ -365,7 +501,9 @@ export default function Ventes() {
   }
 
   const handleDelete = async (id) => {
-    await deleteSale(id)
+    const photo = sales.find(s => s.id === id)?.imei_photo_path
+    const ok = await deleteSale(id)
+    if (ok && photo) deleteImeiPhotoFile(photo).catch(() => {})
     setConfirmDeleteId(null)
   }
 
@@ -374,34 +512,14 @@ export default function Ventes() {
     if (formErrors[field]) setFormErrors(prev => ({ ...prev, [field]: '' }))
   }
 
+  // Facture de la vente : ouvre celle qui existe, sinon prépare un brouillon (à vérifier puis émettre).
   const handleGenerateInvoice = async (sale) => {
-    const invoice = {
-      clientName: sale.client,
-      clientPhone: sale.clientPhone || '',
-      clientAddress: '',
-      imei: sale.imei || '',
-      acompte: parseFloat(sale.acompte || 0),
-      items: [
-        { 
-          description: `${sale.type}: ${sale.service} - ${sale.phone}${sale.imei ? ' (IMEI: ' + sale.imei + ')' : ''}`, 
-          quantity: 1, 
-          price: parseFloat(sale.price) 
-        }
-      ],
-      total: parseFloat(sale.price),
-      notes: sale.notes || 'Généré depuis le suivi des ventes.'
+    try {
+      const id = await invoiceForSale(sale)
+      navigate(`/factures?open=${id}`)
+    } catch (err) {
+      window.alert(`Facture impossible : ${err.message}`)
     }
-    
-    setActiveInvoice(invoice)
-    
-    // Background attempt to save to DB, but don't wait for success to show the UI
-    addInvoice(invoice).then(result => {
-      if (result && result.id) {
-        setActiveInvoice(prev => ({ ...prev, id: result.id }))
-      }
-    }).catch(err => {
-      console.warn('Silent failure on DB storage, showing local version only.', err)
-    })
   }
 
   // ─── Import Excel ──────────────────────────────────────────────────
@@ -543,11 +661,6 @@ export default function Ventes() {
       <div className="flex-1 flex flex-col min-h-screen overflow-y-auto">
       <Header title="Suivi des Ventes" subtitle={`${sales.length} transactions enregistrées`} />
 
-      <InvoicePreview 
-        invoice={activeInvoice} 
-        isOpen={!!activeInvoice} 
-        onClose={() => setActiveInvoice(null)} 
-      />
 
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center space-y-4 animate-pulse">
@@ -572,13 +685,40 @@ export default function Ventes() {
           ))}
         </div>
 
+        {/* Onglets + actions principales */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented options={TYPE_TABS} value={typeTab} onChange={chooseTypeTab} />
+            <Segmented
+              options={[['en_cours', 'En cours', statusCounts.en_cours], ['termines', 'Terminés', statusCounts.termines], ['tous', 'Tous', statusCounts.tous]]}
+              value={statusTab}
+              onChange={chooseStatusTab}
+            />
+          </div>
+          <div className="flex gap-2 lg:ml-auto">
+            <Button
+              variant="outline"
+              onClick={() => setMagicOpen(true)}
+              className="h-10 gap-2 border-[hsl(var(--primary)/0.5)] text-primary hover:bg-[hsl(var(--primary)/0.1)]"
+              title="Retrouver le modèle d'un appareil à partir de son IMEI"
+            >
+              <ScanLine className="w-4 h-4" />
+              Magic IMEI
+            </Button>
+            <Button onClick={() => openAdd()} className="h-10 gap-2">
+              <Plus className="w-4 h-4" />
+              Nouveau ticket
+            </Button>
+          </div>
+        </div>
+
         {/* Controls */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
           {/* Search */}
           <div className="relative flex-1 sm:min-w-[260px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
-              placeholder="Rechercher par client, téléphone, service..."
+              placeholder="Nom, téléphone, n° de fiche, IMEI, modèle…"
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="pl-9"
@@ -646,15 +786,11 @@ export default function Ventes() {
               <Download className="w-4 h-4" />
               <span className="hidden sm:inline">Export Excel</span>
             </Button>
-            <Button onClick={openAdd} className="h-10 gap-2">
-              <Plus className="w-4 h-4" />
-              Nouvelle vente
-            </Button>
           </div>
         </div>
 
         {/* Results Info */}
-        {(search || filterStatus !== 'all' || filterType !== 'all' || filterMonth !== 'all') && (
+        {(search || statusTab !== 'tous' || typeTab !== 'tout' || filterMonth !== 'all') && (
           <div className="flex items-center justify-between text-sm text-muted-foreground bg-card border border-border rounded-lg px-4 py-2">
             <span>{filtered.length} résultat(s)</span>
             <div className="flex items-center gap-4">
@@ -667,18 +803,15 @@ export default function Ventes() {
         {/* Table */}
         <Card>
           <CardContent className="p-0">
-            <Table>
+            <Table className="[&_td]:px-2 [&_th]:px-2">
               <TableHeader>
                 <TableRow>
                   {[
-                    { field: 'date', label: 'Date' },
+                    { field: 'date', label: 'Date / fiche' },
                     { field: 'client', label: 'Client' },
-                    { field: 'phone', label: 'Téléphone' },
-                    { field: 'type', label: 'Type' },
-                    { field: 'service', label: 'Service' },
+                    { field: 'phone', label: 'Appareil' },
+                    { field: 'service', label: 'Prestation' },
                     { field: 'price', label: 'Prix' },
-                    { field: 'profit', label: 'Bénéfice' },
-                    { field: 'paymentMethod', label: 'Paiement' },
                     { field: 'status', label: 'Statut' },
                   ].map(({ field, label }) => (
                     <TableHead
@@ -692,36 +825,40 @@ export default function Ventes() {
                       </span>
                     </TableHead>
                   ))}
-                  <TableHead>Contact</TableHead>
+                  <TableHead>Encaissement</TableHead>
+                  <TableHead>Photo IMEI</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={9} className="text-center py-12 text-muted-foreground">
                       <div className="flex flex-col items-center gap-2">
                         <Search className="w-8 h-8 opacity-30" />
-                        <p>Aucune vente trouvée</p>
-                        <button onClick={openAdd} className="text-primary text-sm underline">
-                          Ajouter une vente
+                        <p>Aucune fiche trouvée</p>
+                        <button onClick={() => openAdd()} className="text-primary text-sm underline">
+                          Créer un ticket
                         </button>
                       </div>
                     </TableCell>
                   </TableRow>
                 ) : (
                   filtered.map(sale => {
-                    const StatusIcon = STATUS_CONFIG[sale.status]?.icon || Clock
+                    const rest = clientRemaining(sale)
+                    const qr = sale.qualirepar ? QR_STATUSES[sale.qualirepar_status] || QR_STATUSES.a_declarer : null
                     return (
                       <TableRow key={sale.id} className="group">
                         <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                          {new Date(sale.date).toLocaleDateString('fr-FR')}
+                          <div>{new Date(sale.date).toLocaleDateString('fr-FR')}</div>
+                          <div className="text-[10px] font-mono">{saleRef(sale)}</div>
                         </TableCell>
-                        <TableCell className="font-medium text-foreground">
+                        <TableCell className="font-medium text-foreground max-w-[165px]">
                           <div>{sale.client}</div>
+                          {sale.clientPhone && <a href={`tel:${onlyDigits(sale.clientPhone)}`} className="block text-[11px] font-semibold text-blue-400 hover:underline">{sale.clientPhone}</a>}
                           {sale.email && <div className="text-[10px] text-muted-foreground font-normal">{sale.email}</div>}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        <TableCell className="text-sm text-muted-foreground max-w-[150px]">
                           <div>{sale.phone}</div>
                           {sale.imei && <div className="text-[10px] text-primary/70 font-mono">IMEI: {sale.imei}</div>}
                           {sale.unlockCode && (
@@ -738,38 +875,82 @@ export default function Ventes() {
                             )
                           )}
                         </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1.5">
+                        <TableCell className="text-sm max-w-[170px]">
+                          <div className="truncate" title={sale.service}>{sale.service}</div>
+                          <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
                             {sale.type === 'Réparation'
-                              ? <Wrench className="w-3.5 h-3.5 text-violet-400" />
-                              : <ShoppingBag className="w-3.5 h-3.5 text-amber-400" />
+                              ? <Wrench className="w-3 h-3 text-violet-400" />
+                              : <ShoppingBag className="w-3 h-3 text-amber-400" />
                             }
-                            <span className="text-sm">{sale.type}</span>
+                            {sale.type}
                           </div>
-                        </TableCell>
-                        <TableCell className="text-sm max-w-[150px] truncate" title={sale.service}>
-                          {sale.service}
-                        </TableCell>
-                        <TableCell className="font-semibold text-foreground">
-                          <div>{parseFloat(sale.price).toFixed(2)} €</div>
-                          {(parseFloat(sale.price) - parseFloat(sale.acompte || 0)) > 0 && (
-                            <div className="text-[10px] text-orange-400">Reste: {(parseFloat(sale.price) - parseFloat(sale.acompte || 0)).toFixed(2)} €</div>
+                          {qr && (
+                            <span
+                              className={cn('mt-1 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap', qr.cls)}
+                              title="Dossier bonus réparation QualiRépar"
+                            >
+                              <Recycle className="w-3 h-3" /> QualiRépar · {qr.label}
+                            </span>
                           )}
                         </TableCell>
-                        <TableCell className="font-semibold text-green-400">
-                          +{parseFloat(sale.profit).toFixed(2)} €
+                        <TableCell className="font-semibold text-foreground whitespace-nowrap">
+                          <div>{parseFloat(sale.price).toFixed(2)} €</div>
+                          {sale.qualirepar && (
+                            <div className="text-[10px] font-medium text-blue-300">dont bonus −{euroFr(sale.qualirepar_bonus)}</div>
+                          )}
+                          <div className="text-[11px] font-semibold text-green-400" title="Bénéfice">+{parseFloat(sale.profit).toFixed(2)} €</div>
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{sale.paymentMethod}</TableCell>
                         <TableCell>
                           <Badge variant={STATUS_CONFIG[sale.status]?.badge || 'secondary'}>
                             {sale.status}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-sm font-medium text-blue-400">
-                          {sale.clientPhone || '-'}
+                        <TableCell className="whitespace-nowrap">
+                          {!isOpen(sale) ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400"><CheckCircle className="w-3.5 h-3.5" /> Encaissé</span>
+                          ) : rest > 0 ? (
+                            <>
+                              <span className="inline-flex rounded-full border border-orange-500/40 bg-orange-500/10 px-2 py-0.5 text-[11px] font-bold text-orange-300">
+                                À encaisser
+                              </span>
+                              <div className="text-sm font-bold text-foreground mt-0.5">{euroFr(rest)}</div>
+                            </>
+                          ) : (
+                            <span className="text-xs font-semibold text-emerald-400">Réglé d’avance</span>
+                          )}
+                          {sale.paymentMethod && <div className="text-[10px] text-muted-foreground mt-0.5">{sale.paymentMethod}</div>}
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1.5">
+                          {sale.imei_photo_path ? (
+                            <button
+                              onClick={() => setPhotoSale(sale)}
+                              className="p-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all"
+                              title="Voir la photo de l'IMEI"
+                            >
+                              <ImageIcon className="w-4 h-4" />
+                            </button>
+                          ) : sale.qualirepar ? (
+                            <button
+                              onClick={() => setPhotoSale(sale)}
+                              className="p-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/40 transition-all"
+                              title="Photo de l'IMEI manquante : justificatif du dossier QualiRépar"
+                            >
+                              <Camera className="w-4 h-4" />
+                            </button>
+                          ) : isRepair(sale) ? (
+                            <button
+                              onClick={() => setPhotoSale(sale)}
+                              className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-all"
+                              title="Ajouter une photo de l'IMEI"
+                            >
+                              <Camera className="w-4 h-4" />
+                            </button>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1 [&>button]:p-1.5">
                             {sale.status !== 'Terminé' && (
                               <button
                                 onClick={() => updateSale(sale.id, { status: 'Terminé' })}
@@ -782,7 +963,7 @@ export default function Ventes() {
                             <button
                               onClick={() => handleGenerateInvoice(sale)}
                               className="p-2 rounded-lg bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground transition-all duration-200 border border-primary/20 shadow-sm"
-                              title="Générer Facture"
+                              title="Facture (ouvre ou prépare la facture de cette vente)"
                             >
                               <FileText className="w-4 h-4" />
                             </button>
@@ -919,12 +1100,28 @@ export default function Ventes() {
                 <Label htmlFor="imei">IMEI</Label>
                 <Input
                   id="imei"
-                  placeholder="N° IMEI"
+                  placeholder="N° IMEI (*#06#)"
+                  inputMode="numeric"
                   value={form.imei || ''}
-                  onChange={e => handleChange('imei', e.target.value)}
+                  onChange={e => { handleChange('imei', e.target.value); setImeiModel(null) }}
+                  onBlur={onImeiBlur}
+                  className={cn('font-mono', imeiCheck && !imeiCheck.ok && 'border-orange-500')}
                 />
+                {imeiCheck && (
+                  <p className={cn('text-[11px]', imeiCheck.ok ? 'text-emerald-400' : 'text-orange-400')}>{imeiCheck.message}</p>
+                )}
               </div>
             </div>
+
+            {imeiModel && imeiModel.model.toLowerCase() !== String(form.phone || '').trim().toLowerCase() && (
+              <div className="flex items-center gap-3 rounded-lg border border-[hsl(var(--primary)/0.4)] bg-[hsl(var(--primary)/0.08)] px-3 py-2 text-sm">
+                <ScanLine className="w-4 h-4 text-primary shrink-0" />
+                <span className="flex-1">IMEI reconnu : <b>{imeiModel.brand} {imeiModel.model}</b></span>
+                <Button type="button" size="sm" variant="outline" onClick={() => handleChange('phone', imeiModel.model)}>
+                  Utiliser ce modèle
+                </Button>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
@@ -1056,13 +1253,90 @@ export default function Ventes() {
               </div>
               <div className="space-y-1.5 flex flex-col justify-end">
                 <div className="p-2.5 rounded-lg bg-blue-900/20 border border-blue-800/30 text-xs flex justify-between items-center">
-                  <span className="text-muted-foreground">Reste :</span>
+                  <span className="text-muted-foreground">{qrActive ? 'Reste à payer (client) :' : 'Reste :'}</span>
                   <span className="font-bold text-blue-400">
-                    {((parseFloat(form.price) || 0) - (parseFloat(form.acompte) || 0)).toFixed(2)} €
+                    {((parseFloat(form.price) || 0) - (parseFloat(form.acompte) || 0) - (qrActive ? qrCheck.bonus : 0)).toFixed(2)} €
                   </span>
                 </div>
               </div>
             </div>
+
+            {/* Bonus réparation QualiRépar */}
+            {form.type === 'Réparation' && (
+              <div className={cn('rounded-xl border p-4 space-y-3', qrActive ? 'border-blue-500/40 bg-blue-500/5' : 'border-border')}>
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <Recycle className="w-4 h-4 text-blue-400" /> Bonus réparation QualiRépar
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={qrActive}
+                    onChange={e => toggleQr(e.target.checked)}
+                    className="w-5 h-5 accent-blue-500"
+                    aria-label="Appliquer le bonus QualiRépar"
+                  />
+                </label>
+                {!qrActive ? (
+                  <p className="text-xs text-muted-foreground">
+                    Appareil hors garantie : le client paie {categoryOf(qrSettings, 'telephone')?.bonus ?? 25} € de moins (téléphone ou tablette),
+                    l’éco-organisme rembourse la boutique.
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="qr-cat" className="text-xs">Catégorie d’appareil</Label>
+                        <select
+                          id="qr-cat"
+                          value={form.qualirepar_category || ''}
+                          onChange={e => chooseQrCategory(e.target.value)}
+                          className="w-full h-10 px-3 rounded-lg border border-border bg-secondary text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                        >
+                          {qrSettings.categories.map(c => (
+                            <option key={c.id} value={c.id}>{c.label} ({c.bonus} €)</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <div className="p-2.5 rounded-lg bg-blue-900/20 border border-blue-800/30 text-xs flex justify-between items-center">
+                          <span className="text-muted-foreground">Bonus déduit :</span>
+                          <span className="font-bold text-blue-300">−{euroFr(qrCheck.bonus)}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <ul className="space-y-1.5 text-xs">
+                      {qrCheck.checks.map(c => (
+                        <li key={c.key} className={cn('flex items-center gap-2', c.ok ? 'text-emerald-400' : 'text-orange-300')}>
+                          {c.key === 'warranty' ? (
+                            <input
+                              type="checkbox"
+                              checked={qrWarranty}
+                              onChange={e => { setQrWarranty(e.target.checked); if (formErrors.qualirepar) setFormErrors(prev => ({ ...prev, qualirepar: '' })) }}
+                              className="w-3.5 h-3.5 accent-emerald-500"
+                              aria-label={c.label}
+                            />
+                          ) : c.ok ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
+                          {c.label}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {form.imei_photo_path && !pendingPhoto ? (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-400"><ImageIcon className="w-3.5 h-3.5" /> Photo de l’IMEI enregistrée</span>
+                      ) : (
+                        <label className={cn('inline-flex items-center gap-1.5 cursor-pointer rounded-lg border px-2.5 py-1.5 font-semibold', pendingPhoto ? 'border-emerald-500/40 text-emerald-400' : 'border-red-500/40 text-red-300')}>
+                          <Camera className="w-3.5 h-3.5" />
+                          {pendingPhoto ? `Photo prête : ${pendingPhoto.name || 'photo'}` : 'Ajouter la photo de l’IMEI (justificatif)'}
+                          <input type="file" accept="image/*" capture="environment" className="hidden" onChange={e => setPendingPhoto(e.target.files?.[0] || null)} />
+                        </label>
+                      )}
+                      {qrSettings.label_number && <span className="text-muted-foreground">Label n° {qrSettings.label_number}</span>}
+                    </div>
+                  </>
+                )}
+                {formErrors.qualirepar && <p className="text-xs text-red-400">{formErrors.qualirepar}</p>}
+              </div>
+            )}
 
             {/* Profit Preview */}
             {form.price && (
@@ -1125,6 +1399,15 @@ export default function Ventes() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {magicOpen && <MagicImei onClose={() => setMagicOpen(false)} onCreate={createFromImei} />}
+      {photoSale && (
+        <ImeiPhotoDialog
+          sale={photoSale}
+          onClose={() => setPhotoSale(null)}
+          onChanged={() => fetchData({ silent: true })}
+        />
+      )}
 
       {/* View Pattern Modal */}
       <Dialog open={!!viewPattern} onOpenChange={() => setViewPattern(null)}>

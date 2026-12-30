@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useShop } from '@/context/ShopContext'
 import Header from '@/components/Header'
-import InvoicePreview from '@/components/InvoicePreview'
+import { useNavigate } from 'react-router-dom'
+import { invoiceForSale } from '@/lib/documents'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -79,7 +80,7 @@ const emptyForm = {
 }
 
 export default function DemandesMobile() {
-  const { sales, fetchData, addSale, updateSale, deleteSale, addInvoice, loading, isWorking } = useShop()
+  const { sales, fetchData, addSale, updateSale, deleteSale, loading, isWorking } = useShop()
   const [search, setSearch] = useState(() => {
     return localStorage.getItem('sales_search_filter') || '';
   });
@@ -115,7 +116,7 @@ export default function DemandesMobile() {
   }
   const [sortField, setSortField] = useState('date')
   const [sortDir, setSortDir] = useState('desc')
-  const [activeInvoice, setActiveInvoice] = useState(null)
+  const navigate = useNavigate()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingSale, setEditingSale] = useState(null)
   const [form, setForm] = useState(emptyForm)
@@ -372,34 +373,14 @@ export default function DemandesMobile() {
     if (formErrors[field]) setFormErrors(prev => ({ ...prev, [field]: '' }))
   }
 
+  // Facture de la vente : ouvre celle qui existe, sinon prépare un brouillon (à vérifier puis émettre).
   const handleGenerateInvoice = async (sale) => {
-    const invoice = {
-      clientName: sale.client,
-      clientPhone: sale.clientPhone || '',
-      clientAddress: '',
-      imei: sale.imei || '',
-      acompte: parseFloat(sale.acompte || 0),
-      items: [
-        { 
-          description: `${sale.type}: ${sale.service} - ${sale.phone}${sale.imei ? ' (IMEI: ' + sale.imei + ')' : ''}`, 
-          quantity: 1, 
-          price: parseFloat(sale.price) 
-        }
-      ],
-      total: parseFloat(sale.price),
-      notes: sale.notes || 'Généré depuis le suivi des ventes.'
+    try {
+      const id = await invoiceForSale(sale)
+      navigate(`/factures?open=${id}`)
+    } catch (err) {
+      window.alert(`Facture impossible : ${err.message}`)
     }
-    
-    setActiveInvoice(invoice)
-    
-    // Background attempt to save to DB, but don't wait for success to show the UI
-    addInvoice(invoice).then(result => {
-      if (result && result.id) {
-        setActiveInvoice(prev => ({ ...prev, id: result.id }))
-      }
-    }).catch(err => {
-      console.warn('Silent failure on DB storage, showing local version only.', err)
-    })
   }
 
   // ─── Import Excel ──────────────────────────────────────────────────
@@ -541,11 +522,6 @@ export default function DemandesMobile() {
       <div className="flex-1 flex flex-col min-h-screen overflow-y-auto">
       <Header title="Demandes de Livraison (Réparation Mobile)" subtitle={`${sales.length} transactions enregistrées`} />
 
-      <InvoicePreview 
-        invoice={activeInvoice} 
-        isOpen={!!activeInvoice} 
-        onClose={() => setActiveInvoice(null)} 
-      />
 
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center space-y-4 animate-pulse">
@@ -764,7 +740,7 @@ export default function DemandesMobile() {
                             <button
                               onClick={() => handleGenerateInvoice(sale)}
                               className="p-2 rounded-lg bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground transition-all duration-200 border border-primary/20 shadow-sm"
-                              title="Générer Facture"
+                              title="Facture (ouvre ou prépare la facture de cette vente)"
                             >
                               <FileText className="w-4 h-4" />
                             </button>

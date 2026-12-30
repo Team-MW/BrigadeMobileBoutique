@@ -3,12 +3,18 @@ import { useShop } from '@/context/ShopContext'
 import Header from '@/components/Header'
 import SignaturePad from '@/components/SignaturePad'
 import { COMPANY } from '@/lib/company'
-import { buildAttestationPdf, attestationFileName, makeReference } from '@/lib/attestationPdf'
-import { FileX, Download, Printer, RotateCcw, Search, User, Smartphone, PenLine, Loader2, ClipboardList } from 'lucide-react'
+import { buildAttestationPdf, attestationFileName, makeReference, retypeReference, repairsTotal } from '@/lib/attestationPdf'
+import PrestationPicker from '@/components/documents/PrestationPicker'
+import { AmountInput } from '@/components/documents/ui'
+import { euro } from '@/lib/documents'
+import { FileX, FileCheck2, Download, Printer, RotateCcw, Search, User, Smartphone, PenLine, Loader2, ClipboardList, Wrench, Plus, Tags, Trash2 } from 'lucide-react'
 
 const today = () => new Date().toISOString().split('T')[0]
 
-const emptyForm = () => ({
+const emptyForm = (type = 'non_reparable') => ({
+  type,
+  repairs: [],
+  repairDelay: '',
   clientName: '',
   clientAddress: '',
   clientPhone: '',
@@ -20,7 +26,7 @@ const emptyForm = () => ({
   representative: COMPANY.representative,
   city: COMPANY.city,
   date: today(),
-  reference: makeReference(today()),
+  reference: makeReference(today(), type),
   signature: null,
 })
 
@@ -54,7 +60,14 @@ export default function Attestations() {
   const [pdfUrl, setPdfUrl] = useState(null)
   const [rendering, setRendering] = useState(false)
   const [saleQuery, setSaleQuery] = useState('')
+  const [picker, setPicker] = useState(false)
   const iframeRef = useRef(null)
+  const reparable = form.type === 'reparable'
+
+  const setType = (type) => setForm(prev => ({ ...prev, type, reference: retypeReference(prev.reference, type) }))
+  const setRepair = (i, patch) => setForm(prev => ({ ...prev, repairs: prev.repairs.map((r, k) => (k === i ? { ...r, ...patch } : r)) }))
+  const addRepair = (r) => setForm(prev => ({ ...prev, repairs: [...prev.repairs, { description: '', price: 0, quantity: 1, ...r }] }))
+  const removeRepair = (i) => setForm(prev => ({ ...prev, repairs: prev.repairs.filter((_, k) => k !== i) }))
 
   const set = (field) => (e) => setForm(prev => ({ ...prev, [field]: e.target.value }))
 
@@ -99,6 +112,9 @@ export default function Attestations() {
       deviceModel: s.phone || '',
       imei: s.imei || '',
       depositDate: s.date || '',
+      repairs: prev.type === 'reparable' && !prev.repairs.length && s.service
+        ? [{ description: s.service, price: Number(s.price) || 0, quantity: 1 }]
+        : prev.repairs,
     }))
     setSaleQuery('')
   }
@@ -121,12 +137,12 @@ export default function Attestations() {
 
   const handleReset = () => {
     if (!window.confirm('Réinitialiser le formulaire ?')) return
-    setForm(emptyForm())
+    setForm(emptyForm(form.type))
   }
 
   return (
     <div className="flex flex-col min-h-screen">
-      <Header title="Attestations" subtitle="Attestation de non-réparabilité" />
+      <Header title="Attestations" subtitle={reparable ? "Attestation de réparabilité (coût de remise en état)" : "Attestation de non-réparabilité"} />
 
       <div className="p-4 md:p-6 grid grid-cols-1 xl:grid-cols-5 gap-6 max-w-[1500px] w-full mx-auto">
         {/* ---------- Formulaire ---------- */}
@@ -137,11 +153,25 @@ export default function Attestations() {
               <img src="/logo.png" alt="" className="w-14 h-14 rounded-xl object-cover bg-slate-700" />
               <div>
                 <p className="text-lg font-extrabold flex items-center gap-2">
-                  <FileX className="w-5 h-5 text-yellow-300" /> Non-réparabilité
+                  {reparable ? <FileCheck2 className="w-5 h-5 text-yellow-300" /> : <FileX className="w-5 h-5 text-yellow-300" />}
+                  {reparable ? 'Réparabilité' : 'Non-réparabilité'}
                 </p>
                 <p className="text-xs text-sky-200">Remplissez le formulaire, l'aperçu se met à jour en direct.</p>
               </div>
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 rounded-2xl bg-card border border-border p-1">
+            {[['non_reparable', 'Non réparable', FileX], ['reparable', 'Réparable (devis assurance)', FileCheck2]].map(([k, label, Icon]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setType(k)}
+                className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition-all ${form.type === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                <Icon className="w-4 h-4" /> {label}
+              </button>
+            ))}
           </div>
 
           <Section icon={ClipboardList} title="Pré-remplir depuis une vente">
@@ -202,10 +232,38 @@ export default function Attestations() {
             <Field label="Date de dépôt">
               <input type="date" value={form.depositDate} onChange={set('depositDate')} className={inputCls} />
             </Field>
-            <Field label="Constat technique" hint="Optionnel — apparaît dans un encadré sur l'attestation">
+            <Field label={reparable ? 'Dommages constatés' : 'Constat technique'} hint="Optionnel — apparaît dans un encadré sur l'attestation">
               <textarea value={form.diagnosis} onChange={set('diagnosis')} rows={3} className={inputCls} placeholder="Ex : Carte mère endommagée suite à une oxydation, composants non remplaçables." />
             </Field>
           </Section>
+
+          {reparable && (
+            <Section icon={Wrench} title="Remise en état">
+              {form.repairs.map((r, i) => (
+                <div key={i} className="flex items-start gap-2">
+                  <input value={r.description} onChange={e => setRepair(i, { description: e.target.value })} className={`${inputCls} flex-1`} placeholder="Ex : Remplacement écran OLED" />
+                  <AmountInput value={r.price} onChange={v => setRepair(i, { price: v })} className="w-28" placeholder="0,00" />
+                  <button type="button" onClick={() => removeRepair(i)} className="p-2.5 rounded-lg text-muted-foreground hover:text-red-300" aria-label="Supprimer"><Trash2 className="w-4 h-4" /></button>
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => addRepair({})} className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-bold text-foreground hover:bg-accent"><Plus className="w-3.5 h-3.5" /> Ligne</button>
+                <button type="button" onClick={() => setPicker(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-bold text-foreground hover:bg-accent"><Tags className="w-3.5 h-3.5" /> Depuis la grille de prix</button>
+                <span className="ml-auto text-sm text-muted-foreground">Total TTC : <b className="text-foreground">{euro(repairsTotal(form.repairs))}</b></span>
+              </div>
+              <Field label="Durée d'immobilisation" hint="Optionnel, ex : 48 heures">
+                <input value={form.repairDelay} onChange={set('repairDelay')} className={inputCls} placeholder="Ex : 48 heures" />
+              </Field>
+              <PrestationPicker
+                open={picker}
+                onClose={() => setPicker(false)}
+                onPick={(line, deviceName) => {
+                  addRepair({ description: line.description, price: line.price })
+                  if (!form.deviceModel) setForm(prev => ({ ...prev, deviceModel: prev.deviceModel || deviceName }))
+                }}
+              />
+            </Section>
+          )}
 
           <Section icon={PenLine} title="Signature">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

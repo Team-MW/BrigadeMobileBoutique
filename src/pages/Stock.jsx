@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Plus, Trash2, Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { supabase } from '@/lib/supabase';
+import { listStock, updateStock, insertStock, removeStock } from '@/lib/stockArticles';
 
 const CATEGORY_TABS = [
   { id: 'all', label: 'Toutes' },
@@ -37,10 +37,7 @@ export default function Stock() {
 
   // Appelée au montage uniquement ("isLoading" vaut déjà true)
   async function loadStock() {
-    const { data, error } = await supabase
-      .from('stock')
-      .select('*')
-      .order('created_at', { ascending: true });
+    const { data, error } = await listStock('stock');
       
     if (error) {
       console.error("Erreur de chargement du stock:", error);
@@ -62,10 +59,7 @@ export default function Stock() {
     const numericFields = ['quantity', 'price'];
     const finalValue = numericFields.includes(field) ? (value ? parseFloat(value) : 0) : value;
 
-    const { error } = await supabase
-      .from('stock')
-      .update({ [field]: finalValue })
-      .eq('id', id);
+    const { error } = await updateStock('stock', id, { [field]: finalValue });
 
     if (error) {
       console.error("Erreur de mise à jour:", error);
@@ -87,15 +81,12 @@ export default function Stock() {
       defaultName = 'Pièce détachée';
     }
 
-    const { data, error } = await supabase
-      .from('stock')
-      .insert([{ 
-        name: defaultName, 
-        category: defaultCategory, 
-        quantity: 0, 
-        price: 0 
-      }])
-      .select();
+    const { data, error } = await insertStock('stock', {
+      name: defaultName,
+      category: defaultCategory,
+      quantity: 0,
+      price: 0,
+    });
 
     if (error) {
       console.error("Erreur d'ajout:", error);
@@ -106,10 +97,7 @@ export default function Stock() {
 
   const deleteItem = async (id) => {
     if (window.confirm("Êtes-vous sûr de vouloir supprimer cet article ?")) {
-      const { error } = await supabase
-        .from('stock')
-        .delete()
-        .eq('id', id);
+      const { error } = await removeStock(id);
 
       if (error) {
         console.error("Erreur de suppression:", error);

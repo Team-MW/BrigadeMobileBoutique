@@ -1,27 +1,45 @@
 import React, { useState } from 'react'
 import { Lock } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
 
-export default function LockScreen({ onUnlock }) {
+export default function LockScreen() {
   const [code, setCode] = useState('')
   const [error, setError] = useState(false)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const tryCode = async (pin) => {
+    setBusy(true)
+    try {
+      const res = await fetch('/api/pin-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Connexion impossible')
+      const { error: sessionError } = await supabase.auth.setSession({
+        access_token: data.access_token,
+        refresh_token: data.refresh_token,
+      })
+      if (sessionError) throw sessionError
+      // La session ouverte fait apparaître le logiciel (App.jsx écoute la connexion).
+    } catch (e) {
+      setMessage(e.message)
+      setError(true)
+      setCode('')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const handleKeyPress = (num) => {
-    if (code.length >= 4) return
+    if (busy || code.length >= 4) return
     setError(false)
+    setMessage('')
     const newCode = code + num
     setCode(newCode)
-    
-    if (newCode === '1234') {
-      setTimeout(() => {
-        onUnlock()
-      }, 300)
-    } else if (newCode.length === 4) {
-      // Wrong code animation
-      setTimeout(() => {
-        setError(true)
-        setCode('')
-      }, 250)
-    }
+    if (newCode.length === 4) tryCode(newCode)
   }
 
   const handleDelete = () => {
@@ -44,7 +62,8 @@ export default function LockScreen({ onUnlock }) {
         {/* Text Details */}
         <div className="text-center space-y-2">
           <h2 className="text-2xl font-black tracking-tight">Accès Administrateur</h2>
-          <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">Veuillez saisir votre code d'accès</p>
+          <p className="text-slate-400 text-xs font-semibold uppercase tracking-wider">{busy ? 'Vérification…' : "Veuillez saisir votre code d'accès"}</p>
+          {message && <p className="text-rose-400 text-sm font-semibold">{message}</p>}
         </div>
 
         {/* Interactive Passcode Indicator Dots */}

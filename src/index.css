@@ -113,3 +113,33 @@
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
+
+/* Page « Prestations » : thème clair propre à la page (le reste du logiciel garde le thème sombre).
+   Fond gris-bleu très clair, cartes blanches, texte bleu marine, bleu vif pour l'élément actif. */
+.prestations-theme {
+  --background: 216 33% 97%;
+  --foreground: 222 47% 16%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 16%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 16%;
+  --primary: 221 83% 53%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 216 33% 97%;
+  --secondary-foreground: 222 47% 16%;
+  --muted: 216 28% 93%;
+  --muted-foreground: 217 15% 45%;
+  --accent: 217 91% 95%;
+  --accent-foreground: 221 83% 45%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 216 24% 89%;
+  --input: 216 24% 89%;
+  --ring: 221 83% 53%;
+  --head: 216 33% 98%;
+  --row-alt: 216 40% 98.6%;
+  --row-hover: 217 91% 97%;
+  color-scheme: light;
+  color: hsl(var(--foreground));
+  font-family: 'Inter', sans-serif;
+}

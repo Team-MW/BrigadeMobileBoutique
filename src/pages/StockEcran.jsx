@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Smartphone, AlertTriangle, Copy, Check, RefreshCw, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { supabase } from '@/lib/supabase';
+import { listStock, updateStock, insertStock } from '@/lib/stockArticles';
 
 const SQL_CODE = `CREATE TABLE IF NOT EXISTS public.stock_ecran (
     id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -128,9 +128,7 @@ export default function StockEcran() {
   };
 
   async function fetchStock() {
-    const { data, error } = await supabase
-      .from('stock_ecran')
-      .select('*');
+    const { data, error } = await listStock('pieces');
       
     let success = false;
     if (error) {
@@ -219,25 +217,19 @@ export default function StockEcran() {
 
     if (currentItem?.id) {
       // Update existing row
-      const { error } = await supabase
-        .from('stock_ecran')
-        .update({ quantity: updatedQty, price: updatedPrice })
-        .eq('id', currentItem.id);
+      const { error } = await updateStock('pieces', currentItem.id, { [field]: field === 'quantity' ? updatedQty : updatedPrice });
         
       if (error) {
         console.error("Erreur de mise à jour du stock:", error);
       }
     } else {
       // Insert new row
-      const { data, error } = await supabase
-        .from('stock_ecran')
-        .insert([{
-          name: sharedModelKey,
-          category: quality,
-          quantity: updatedQty,
-          price: updatedPrice
-        }])
-        .select();
+      const { data, error } = await insertStock('pieces', {
+        name: sharedModelKey,
+        category: quality,
+        quantity: updatedQty,
+        price: updatedPrice,
+      });
         
       if (error) {
         console.error("Erreur d'ajout en base du stock:", error);

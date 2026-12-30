@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, ShoppingCart, Smartphone, TrendingUp, Settings, Menu, X, FileText, Tags, Kanban, Package, MoreHorizontal, Users, ClipboardList, FileX } from 'lucide-react'
+import { LayoutDashboard, ShoppingCart, Smartphone, TrendingUp, Settings, Menu, X, FileText, Tags, Kanban, Package, MoreHorizontal, Users, ClipboardList, FileX, FileSignature, Recycle, Tag } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -9,11 +9,14 @@ const navItems = [
   { to: '/demandes-mobile', icon: Smartphone, label: 'Demande Mobile', shortLabel: 'Livraisons' },
   { to: '/demandes-formulaire', icon: ClipboardList, label: 'Demandes formulaire', shortLabel: 'Formulaires' },
   { to: '/factures', icon: FileText, label: 'Factures', shortLabel: 'Factures' },
+  { to: '/devis', icon: FileSignature, label: 'Devis', shortLabel: 'Devis' },
   { to: '/attestations', icon: FileX, label: 'Attestations', shortLabel: 'Attestations' },
-  { to: '/tarifs', icon: Tags, label: 'Grille Tarifaire', shortLabel: 'Tarifs' },
+  { to: '/qualirepar', icon: Recycle, label: 'QualiRépar', shortLabel: 'QualiRépar' },
+  { to: '/prestations', icon: Tags, label: 'Prestations', shortLabel: 'Prestations' },
   { to: '/organisation', icon: Kanban, label: 'Organisation', shortLabel: 'Tickets' },
   { to: '/stock', icon: Package, label: 'Stock', shortLabel: 'Stock' },
   { to: '/stock-ecran', icon: Smartphone, label: 'Pièces', shortLabel: 'Pièces' },
+  { to: '/etiquettes', icon: Tag, label: 'Étiquettes', shortLabel: 'Étiquettes' },
   { to: '/stagiaires', icon: Users, label: 'Stagiaires', shortLabel: 'Stagiaires' },
 ]
 
@@ -24,7 +27,7 @@ export default function Sidebar() {
   const mobileVisibleItems = [
     { to: '/', icon: LayoutDashboard, shortLabel: 'Accueil' },
     { to: '/ventes', icon: ShoppingCart, shortLabel: 'Ventes' },
-    { to: '/tarifs', icon: Tags, shortLabel: 'Tarifs' },
+    { to: '/prestations', icon: Tags, shortLabel: 'Prix' },
     { to: '/factures', icon: FileText, shortLabel: 'Factures' },
     { to: '/stock-ecran', icon: Smartphone, shortLabel: 'Pièces' },
   ]

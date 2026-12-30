@@ -1,8 +1,16 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
-import { supabase } from '../lib/supabase'
+import { supabase, fetchAll } from '../lib/supabase'
 import { localToday } from '../lib/date'
 
 const ShopContext = createContext()
+
+// Colonnes de « sales » modifiables depuis l'écran (provenance d'import, id et dates de création exclus).
+const SALE_WRITABLE = new Set([
+  'client', 'clientphone', 'email', 'phone', 'service', 'type', 'price', 'cost', 'status', 'paymentmethod',
+  'notes', 'imei', 'acompte', 'unlock_code', 'date', 'supplier', 'technician', 'repair_minutes', 'client_origin',
+  'qualirepar', 'qualirepar_category', 'qualirepar_bonus', 'qualirepar_status', 'qualirepar_ref',
+  'qualirepar_declared_at', 'qualirepar_paid_at', 'imei_photo_path',
+])
 
 // Ligne Supabase -> objet utilisé par l'interface
 const mapSale = (s) => ({
@@ -42,12 +50,12 @@ export function ShopProvider({ children }) {
 
   const loadData = async () => {
     try {
-      const { data: salesData, error: salesError } = await supabase
+      // Lecture par pages : l'API renvoie au plus 1000 lignes par requête (l'historique Excel en compte déjà ~500).
+      const salesData = await fetchAll(() => supabase
         .from('sales')
         .select('*')
         .order('date', { ascending: false })
-      
-      if (salesError) throw salesError
+        .order('id'))
       const mappedSales = (salesData || []).map(s => ({
         ...s,
         price: Number(s.price) || 0,
@@ -62,14 +70,12 @@ export function ShopProvider({ children }) {
       }))
       setSales(mappedSales)
 
-      const prevInvoices = await supabase
-        .from('invoices')
-        .select('*')
-      
-      const invoicesData = prevInvoices.data || []
-      const invoicesError = prevInvoices.error
-      
-      if (invoicesError) console.error('Error fetching invoices:', invoicesError)
+      let invoicesData = []
+      try {
+        invoicesData = await fetchAll(() => supabase.from('invoices').select('*').order('createdat', { ascending: false }).order('id'))
+      } catch (invoicesError) {
+        console.error('Error fetching invoices:', invoicesError)
+      }
       
       const mappedInvoices = invoicesData.map(inv => ({
         ...inv,
@@ -202,7 +208,10 @@ export function ShopProvider({ children }) {
         acompte: parseFloat(sale.acompte) || 0,
         unlock_code: sale.unlockCode,
         date: sale.date || localToday(),
-        profit: (parseFloat(sale.price) || 0) - (parseFloat(sale.cost) || 0)
+        profit: (parseFloat(sale.price) || 0) - (parseFloat(sale.cost) || 0),
+        qualirepar: Boolean(sale.qualirepar),
+        qualirepar_category: sale.qualirepar ? (sale.qualirepar_category || null) : null,
+        qualirepar_bonus: sale.qualirepar ? (parseFloat(sale.qualirepar_bonus) || null) : null,
       }
 
       const { data, error } = await supabase
@@ -258,19 +267,17 @@ export function ShopProvider({ children }) {
   const updateSale = async (id, updates) => {
     setIsWorking(true)
     try {
-      // 1. Clean up updates (don't send internal fields or IDs)
-      const { 
-        id: _id, 
-        created_at, 
-        inserted_at, 
-        profit, 
-        clientPhone, 
-        paymentMethod,
-        clientName, // just in case
-        ...cleanUpdates 
-      } = updates
-      
-      let finalUpdates = { ...cleanUpdates }
+      // 1. Seules les colonnes modifiables partent vers la base (l'objet de l'écran contient aussi
+      //    des champs calculés comme unlockCode ou profit, que l'API refuserait).
+      const finalUpdates = {}
+      for (const [key, value] of Object.entries(updates)) {
+        if (SALE_WRITABLE.has(key)) finalUpdates[key] = value
+      }
+      if (updates.unlockCode !== undefined) finalUpdates.unlock_code = updates.unlockCode
+      if (finalUpdates.acompte !== undefined) finalUpdates.acompte = parseFloat(finalUpdates.acompte) || 0
+      for (const key of ['qualirepar_bonus', 'repair_minutes']) {
+        if (finalUpdates[key] === '') finalUpdates[key] = null
+      }
       
       // 2. Handle numbers if present
       if (updates.price !== undefined || updates.cost !== undefined) {

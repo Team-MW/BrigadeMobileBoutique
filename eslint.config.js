@@ -38,7 +38,7 @@ export default defineConfig([
   },
   {
     // Scripts et config exécutés par Node (pas dans le navigateur)
-    files: ['vite.config.js', 'test-db*.js'],
+    files: ['vite.config.js', 'test-db*.js', 'api/**/*.js'],
     languageOptions: { globals: globals.node },
   },
 ])

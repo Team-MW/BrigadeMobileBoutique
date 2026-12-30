@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useShop } from '@/context/ShopContext'
+import { supabase } from '@/lib/supabase'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -7,7 +7,6 @@ import { Label } from '@/components/ui/label'
 import { Smartphone, CheckCircle, ArrowRight, User, Phone, CreditCard, Euro } from 'lucide-react'
 import PatternLock from '@/components/PatternLock'
 import { cn } from '@/lib/utils'
-import { localToday } from '@/lib/date'
 
 const PANNES = [
   'Écran cassé',
@@ -56,7 +55,6 @@ const PAYMENTS = [
 ]
 
 export default function ClientForm() {
-  const { addSale } = useShop()
   const [submitted, setSubmitted] = useState(false)
   const [loading, setLoading] = useState(false)
   const [countdown, setCountdown] = useState(10)
@@ -108,23 +106,27 @@ export default function ClientForm() {
 
     const finalService = form.service === 'Autre / Diagnostic' ? form.secondaryService : form.service
     
-    const result = await addSale({
-      ...form,
-      client: form.client.trim(),
-      service: finalService || 'Diagnostic à faire',
-      clientPhone: form.clientPhone.trim(),
-      email: form.email.trim(),
-      date: localToday(),
-      type: 'Réparation',
-      price: parseFloat(form.price) || 0,
-      cost: 0,
-      status: 'En attente',
-      paymentMethod: form.paymentPreference,
-      notes: [
-        form.notes,
-        `Dépôt via formulaire client — SMS promotionnels : ${acceptedMarketing ? 'oui' : 'non'}`,
-      ].filter(Boolean).join('\n')
+    // Page publique : la demande passe par la fonction submit_depot de la base,
+    // qui ne peut qu'ajouter un dépôt (aucune lecture des autres données).
+    const { data: result, error } = await supabase.rpc('submit_depot', {
+      p: {
+        client: form.client.trim(),
+        clientphone: form.clientPhone.trim(),
+        email: form.email.trim(),
+        phone: form.phone,
+        service: finalService || 'Diagnostic à faire',
+        price: parseFloat(form.price) || 0,
+        acompte: parseFloat(form.acompte) || 0,
+        paymentmethod: form.paymentPreference,
+        imei: form.imei,
+        unlock_code: form.unlockCode,
+        notes: [
+          form.notes,
+          `Dépôt via formulaire client — SMS promotionnels : ${acceptedMarketing ? 'oui' : 'non'}`,
+        ].filter(Boolean).join('\n'),
+      },
     })
+    if (error) console.error('submit_depot', error)
 
     setLoading(false)
     if (result) {
